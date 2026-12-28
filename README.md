@@ -1,0 +1,78 @@
+# DaddyFiles
+
+Sends files between phones and PCs, straight from one device to the other. Open source, no ads, no account, no server.
+
+- **Lossless.** Every piece is checked with BLAKE3. A file gets its real name only when all of it is right.
+- **Goes on after an error.** Lost connection, closed app or restart: it continues from what was already checked.
+- **Several devices at once.** Each one runs on its own. A slow or failed one does not hold up the others.
+- **Private.** TLS 1.3 with a key for each device. The first time, both screens show the same six digits.
+
+How it works and why is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## State
+
+| Part | State |
+| --- | --- |
+| `core/` (Rust) | Works and is tested |
+| `cli/`, the `dfiles` tool (Rust) | Works |
+| `android/` (Kotlin, over `bridge/` in Rust) | Works on an S25 with Android 16 and in the emulator |
+| `desktop/` (Tauri and SolidJS, with the core inside) | Works |
+| Direct Wi-Fi link between a phone and a PC (`wlan/`) | Works |
+| Direct Wi-Fi link between two phones | Made, but not yet tried with two phones |
+
+Earlier versions, each with its app files and its source, are in `versions/` on the developer's PC.
+
+## On the phone
+
+- **Tap** shows a preview over the list: pictures, videos and music play right there. **Hold** starts selecting, then a tap selects.
+  Hold and pull to select everything on the way. While selecting, holding a picture or video shows it.
+- Sorted by date, each day has a box at its right end that selects the whole day.
+- **Received** in the menu lists what arrived. A tap opens it with the app that Android suggests, holding shows more: open with, open in folder, share, send again, details, delete.
+- **Send to** shows the devices around you on a radar, each with its own animal. With Bluetooth allowed, near ones are near and far ones far.
+- **System apps** are a list of their own, read only when it is opened.
+
+The popup's letters are [Figtree](https://github.com/erikdkennedy/figtree), under the SIL Open Font License.
+
+## On the PC
+
+- The same radar with the same animals.
+- Chosen files are shown as pictures, in a grid, a list or a compact list, with a bar to search, sort and clear them. A click shows one closely; videos and music play there.
+
+## Building
+
+Needs Rust. For the phone also its Android targets, `cargo-ndk`, a JDK, the Android SDK and NDK 30. For the PC also Node.js.
+
+```
+cargo test
+cargo build --release -p dfiles
+
+cd desktop
+npm install
+npx tauri build --no-bundle              # target/release/DaddyFiles.exe
+npx tauri build                          # the same with an installer
+
+cd android
+gradlew assembleRelease                  # all phones
+gradlew assembleRelease -Pabi=x86_64     # only the emulator, quicker
+```
+
+## Trying it without a phone
+
+Start receivers on the PC, each in its own window. `--local` keeps them out of reach of the network.
+
+```
+dfiles receive --local --yes --name "Desktop PC" --port 47820 --home try/pc1 --to "try/Desktop PC"
+dfiles receive --local --yes --name "Laptop" --port 47830 --home try/pc2 --to "try/Laptop"
+```
+
+In the emulator the PC has the address `10.0.2.2`, so type `10.0.2.2:47820` and `10.0.2.2:47830` under "Not in the list?".
+To send to the emulator:
+
+```
+adb forward tcp:47899 tcp:47820
+dfiles send FILE --local --to 127.0.0.1:47899 --port 47840 --home try/pc3
+```
+
+## Licence
+
+GPL-3.0 or later, see [LICENSE](LICENSE). A VoltDaddy production.

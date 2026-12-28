@@ -1,0 +1,11 @@
+[package]
+name = "dfiles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+daddyfiles-core = { path = "../core" }
+
+[target.'cfg(windows)'.dependencies]
+wlan = { path = "../wlan" }

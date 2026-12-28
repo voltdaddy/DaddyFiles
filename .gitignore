@@ -1,0 +1,17 @@
+target/
+.gradle/
+.kotlin/
+build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+.idea/
+*.iml
+/try/
+node_modules/
+/desktop/dist/
+/desktop/src-tauri/gen/
+/versions/

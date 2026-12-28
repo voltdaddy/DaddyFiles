@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["core", "api", "cli", "bridge", "wlan", "desktop/src-tauri"]
+# The Windows app needs its web part built first, so it is not in the everyday `cargo test`.
+default-members = ["core", "api", "cli", "bridge", "wlan"]
+
+[workspace.package]
+version = "0.3.2"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Hashing and encryption are far too slow without optimising, also in tests.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev]
+opt-level = 1

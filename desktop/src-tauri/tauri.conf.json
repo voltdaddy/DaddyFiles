@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DaddyFiles",
+  "version": "0.3.2",
+  "identifier": "org.daddyfiles.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run web",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "assetProtocol": { "enable": true, "scope": [] },
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://asset.localhost http://thumb.localhost; media-src http://asset.localhost; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "DaddyFiles",
+    "shortDescription": "Sends files between phones and PCs",
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

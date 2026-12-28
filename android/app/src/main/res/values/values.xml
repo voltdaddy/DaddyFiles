@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DaddyFiles</string>
+    <color name="green">#1B7A43</color>
+    <style name="Theme.DaddyFiles" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/green</item>
+    </style>
+</resources>

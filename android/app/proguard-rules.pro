@@ -1,0 +1,1 @@
+-keepclasseswithmembers class org.daddyfiles.app.Core { native <methods>; }

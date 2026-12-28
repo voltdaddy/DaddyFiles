@@ -1,0 +1,5 @@
+# What Android compiles beforehand instead of while it runs. Without this the first days after an update feel slow.
+HSPLorg/daddyfiles/app/**;->**(**)**
+Lorg/daddyfiles/app/**;
+HSPLandroidx/compose/**;->**(**)**
+Landroidx/compose/**;

@@ -1,0 +1,11 @@
+[package]
+name = "wlan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+if-addrs = "0.16.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_Ndis", "Win32_Security"] }
