@@ -34,7 +34,8 @@ signed with the key of DaddyFiles. Something went wrong? **Report a problem** be
 | Direct Wi-Fi link between two phones | Works between two emulators, not yet tried with two real phones |
 | Direct link between two PCs | No. They need the same network |
 
-The tests of the core and of both apps run before every release. Real phones differ more than emulators do, so reports from other phones than an S25 are very welcome.
+Every change is checked by GitHub: the tests of the core and of both apps, a real transfer to Android 10, 13 and 15 in emulators, and known holes in
+the libraries. Real phones differ more than emulators do, so reports from other phones than an S25 are very welcome.
 
 ## Connecting
 
