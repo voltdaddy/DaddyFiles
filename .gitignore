@@ -15,3 +15,6 @@ node_modules/
 /desktop/dist/
 /desktop/src-tauri/gen/
 /versions/
+/keys/
+/dist/
+/phone-test/

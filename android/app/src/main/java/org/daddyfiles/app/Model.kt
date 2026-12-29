@@ -132,6 +132,7 @@ object Model {
     fun start(application: Application) {
         if (this::app.isInitialized) return
         app = application
+        if (Report.watch(app)) note = "DaddyFiles ended by itself last time. In the settings you can report it."
         Zoo.open(app)
         ready = prefs.getBoolean("ready", false)
         dark = if (prefs.contains("dark")) prefs.getBoolean("dark", false) else null

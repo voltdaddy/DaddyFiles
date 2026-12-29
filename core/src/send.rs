@@ -5,7 +5,7 @@ use crate::files::{Source, read_at};
 use crate::identity::{DeviceId, Peer, save_json};
 use crate::link::Link;
 use crate::node::{Inner, watch};
-use crate::wire::{CHUNK, ChunkHead, Msg, Token, TransferId, VERSION, compare_code};
+use crate::wire::{CHUNK, ChunkHead, Msg, Token, TransferId, VERSION, agree, compare_code};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -171,9 +171,11 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
     link.set_patience(Some(node.config.silence))?;
     link.say(&Msg::Hello { version: VERSION, name: node.name() })?;
     let name = match link.hear()? {
-        Msg::Hello { version: VERSION, name } => name,
-        Msg::Hello { .. } => return Err(Error::Protocol("it has another version of the app".into())),
-        Msg::Broken(why) => return Err(Error::Protocol(why)),
+        Msg::Hello { version, name } => {
+            agree(version)?;
+            name
+        }
+        Msg::Broken(why) => return Err(Error::TooOld(why)),
         _ => return Err(Error::Protocol("no greeting".into())),
     };
     let code = compare_code(&link, &node.me.id, true)?;
@@ -267,7 +269,8 @@ pub(crate) fn tell_direct(node: &Inner, address: SocketAddr, id: DeviceId, netwo
     }
     link.set_patience(Some(Duration::from_secs(5)))?;
     link.say(&Msg::Hello { version: VERSION, name: node.name() })?;
-    let Msg::Hello { version: VERSION, .. } = link.hear()? else { return Err(Error::Protocol("no greeting".into())) };
+    let Msg::Hello { version, .. } = link.hear()? else { return Err(Error::Protocol("no greeting".into())) };
+    agree(version)?;
     compare_code(&link, &node.me.id, true)?;
     link.say(&Msg::Direct { network: network.into(), password: password.into() })?;
     link.hear().map(drop)

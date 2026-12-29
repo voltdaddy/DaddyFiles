@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -94,10 +95,39 @@ fun Settings(onMenu: () -> Unit) {
                     }
                 }
             }
+            Updates()
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.soft).padding(18.dp), Arrangement.spacedBy(4.dp)) {
                 Strong("Free and open source", size = 18.sp, color = c.softInk)
                 Say("No ads, no account, no tracking. Your files go straight from one device to the other and never touch a server.", color = c.softInk)
             }
+        }
+    }
+}
+
+/** The version of this app, and a newer one if there is one. Asks GitHub only when it is touched. */
+@Composable
+private fun Updates() {
+    val context = LocalContext.current
+    val s = Update.state
+    Card(pad = 16.dp, gap = 12.dp) {
+        Column {
+            Strong(if (s is Update.Found) "DaddyFiles ${s.version} is here" else "DaddyFiles ${BuildConfig.VERSION_NAME}")
+            when (s) {
+                is Update.Found -> Hint("${size(s.size)}, from GitHub. Your settings and files stay.")
+                is Update.Newest -> Hint("This is the newest version.")
+                is Update.Looking -> Hint("Asking GitHub")
+                is Update.Coming -> Hint("${(s.part * 100).toInt()}% is here")
+                is Update.Installing -> Hint("Android is installing it. The app closes for that; open it again afterwards.")
+                is Update.Failed -> Say(s.why, size = 13.sp, color = c.bad)
+                is Update.Idle -> Hint("Looks on GitHub only when you touch the button.")
+            }
+        }
+        if (s is Update.Found) s.notes.take(8).forEach { Say("•  $it", size = 14.sp) }
+        if (s is Update.Coming) Progress(s.part)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Pill("Report a problem", Modifier.weight(1f)) { Report.send(context) }
+            if (s is Update.Found) Pill("Update", Modifier.weight(1f), true) { Update.take(context.applicationContext as android.app.Application) }
+            else Pill("Check for updates", Modifier.weight(1f), true, s !is Update.Looking && s !is Update.Coming && s !is Update.Installing) { Update.look() }
         }
     }
 }

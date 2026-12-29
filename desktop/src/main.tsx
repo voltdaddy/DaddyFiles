@@ -6,7 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { createEffect, createResource, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import {
-  accept, active, addAddress, addPicks, answerCall, asking, cable, calling, clearPast, comparing, type Device, devices, ended, filesOf, follow, leaveDirect, listed, note, now, onCable, openTarget, past, pickCabled, picked, run, say, set, setCable, setTheme, start, step, theme, toggle, type Transfer,
+  accept, active, addAddress, addPicks, answerCall, arrived, asking, cable, calling, clearPast, comparing, copyReport, type Device, devices, ended, filesOf, follow, leaveDirect, listed, lookForUpdate, note, now, onCable, openTarget, past, pickCabled, picked, renewal, run, say, set, setCable, setTheme, start, step, takeUpdate, theme, toggle, type Transfer, type Update, version,
 } from "./core";
 import { Animal } from "./animals";
 import { Icon, Round } from "./icons";
@@ -352,8 +352,36 @@ function Settings() {
           <For each={now.peers}>{(d) => <div class="row"><span class="grow">{d.name}</span><Round of="close" name={`Forget ${d.name}`} onClick={() => run("forget_peer", { id: d.id })} /><Toggle name={`Always accept from ${d.name}`} on={d.auto_accept} onChange={(on) => run("auto_accept", { id: d.id, on })} /></div>}</For>
         </section>
       </Show>
+      <Renew />
       <section class="card free"><h3>Free and open source</h3><p>No ads, no account, no tracking. Your files go straight from one device to the other and never touch a server.</p></section>
     </main>
+  );
+}
+
+/** The version of this program, and a newer one if there is one. Asks GitHub only when it is clicked. */
+function Renew() {
+  const s = renewal, busy = () => ["looking", "coming", "restarting"].includes(s().is);
+  const found = () => { const r = s(); return r.is === "found" ? (r.update as Update) : undefined; };
+  const about = () => {
+    const r = s();
+    switch (r.is) {
+      case "found": return `${size(r.update.windows.size)}, from GitHub. Your settings stay.`;
+      case "newest": return "This is the newest version.";
+      case "looking": return "Asking GitHub";
+      case "coming": return `${Math.round(arrived() * 100)}% is here`;
+      case "restarting": return "The new version is starting";
+      case "failed": return r.why;
+      default: return "Looks on GitHub only when you click.";
+    }
+  };
+  return (
+    <section class="card">
+      <div class="row"><div class="grow"><b>{found() ? `DaddyFiles ${found()!.version} is here` : `DaddyFiles ${version()}`}</b><p classList={{ bad: s().is === "failed" }}>{about()}</p></div>
+        <button class="soft" onClick={copyReport}>Report a problem</button>
+        <Show when={found()} fallback={<button class="strong" disabled={busy()} onClick={lookForUpdate}>Check for updates</button>}><button class="strong" onClick={takeUpdate}>Update</button></Show></div>
+      <Show when={found()}>{(u) => <ul class="news"><For each={u().notes.slice(0, 8)}>{(n) => <li>{n}</li>}</For></ul>}</Show>
+      <Show when={s().is === "coming"}><Bar part={arrived()} /></Show>
+    </section>
   );
 }
 

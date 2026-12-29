@@ -1,5 +1,6 @@
 // What the Rust side knows, kept up to date here, and the questions it answers.
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { batch, createEffect, createSignal } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
@@ -114,6 +115,7 @@ export const short = (id: string) => id.slice(0, 16);
 const full = (a: string) => (a.includes(":") ? a : a + ":47820");
 
 export async function start() {
+  getVersion().then(setVersion);
   const settings = await invoke<Record<string, unknown>>("settings");
   if (settings.theme === "light" || settings.theme === "dark") setThemeSignal(settings.theme);
   if (settings.picks_view) setView({ ...view(), ...(settings.picks_view as View) });
@@ -274,6 +276,26 @@ export async function switchForNow(w: Way) {
   }, 1000);
 }
 export const leaveDirect = () => invoke("direct_leave").catch(say);
+// ---- A newer version --------------------------------------------------------------
+
+export type Update = { version: string; notes: string[]; windows: { size: number } };
+type Renewal = { is: "idle" | "looking" | "newest" | "coming" | "restarting" } | { is: "found"; update: Update } | { is: "failed"; why: string };
+export const [version, setVersion] = createSignal("");
+export const [renewal, setRenewal] = createSignal<Renewal>({ is: "idle" });
+export const [arrived, setArrived] = createSignal(0);
+listen<number>("update", (e) => setArrived(e.payload));
+export async function lookForUpdate() {
+  setRenewal({ is: "looking" });
+  await invoke<{ update: Update | null }>("update_look").then(({ update }) => setRenewal(update ? { is: "found", update } : { is: "newest" }), (e) => setRenewal({ is: "failed", why: String(e) }));
+}
+export async function takeUpdate() {
+  setArrived(0);
+  setRenewal({ is: "coming" });
+  // When it works, this window closes and the new one opens.
+  await invoke("update_take").then(() => setRenewal({ is: "restarting" }), (e) => setRenewal({ is: "failed", why: String(e) }));
+}
+export const copyReport = () => invoke<string>("report_text").then((t) => navigator.clipboard.writeText(t)).then(() => say("The report is copied. Paste it into an email or a message."), say);
+
 export const openTarget = () => invoke("open_target").catch(say);
 export const clearPast = () => invoke("clear_history").then(() => setPast([]), say);
 export const filesOf = (key: string) => ask<{ files: FileState[] }>("files", { key, from: 0, count: 300 }).then((a) => a.files, () => []);

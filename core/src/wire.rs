@@ -4,7 +4,20 @@ use crate::link::Link;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+/// What this version speaks. It goes up when something is said in another way than before, and then two rules hold:
+/// whoever speaks the newer language uses the older one with an older device, and new kinds of messages are only added at
+/// the end of [`Msg`]. So an app that nobody has updated for years still works with a new one.
 pub const VERSION: u16 = 1;
+/// The oldest language that this version still speaks.
+pub const OLDEST: u16 = 1;
+
+/// The language that both speak.
+pub fn agree(theirs: u16) -> Result<u16> {
+    if theirs < OLDEST { Err(Error::TooOld("The other device has a very old DaddyFiles. Update it there, in the settings.".into())) } else { Ok(theirs.min(VERSION)) }
+}
+
+/// Where the last of our kinds of messages stands.
+const LAST: u32 = 15;
 /// Every file is cut into pieces of this size. Only the last piece of a file is shorter.
 pub const CHUNK: u64 = 1024 * 1024;
 /// Before anyone has been trusted, this is the most memory that a stranger can make us use.
@@ -87,6 +100,15 @@ impl Link {
     }
 
     pub fn hear(&self) -> Result<Msg> {
+        loop {
+            // Something new that a newer version says beside the rest. Whatever matters it would only say after `agree`.
+            if let Some(m) = self.hear_one()? {
+                return Ok(m);
+            }
+        }
+    }
+
+    fn hear_one(&self) -> Result<Option<Msg>> {
         let mut len = [0; 4];
         self.receive(&mut len)?;
         let len = u32::from_le_bytes(len) as usize;
@@ -100,7 +122,11 @@ impl Link {
             body.resize((from + 256 * 1024).min(len), 0);
             self.receive(&mut body[from..])?;
         }
-        postcard::from_bytes(&body).map_err(|e| Error::Protocol(e.to_string()))
+        match postcard::from_bytes(&body) {
+            Ok(m) => Ok(Some(m)),
+            Err(_) if postcard::take_from_bytes::<u32>(&body).is_ok_and(|(kind, _)| kind > LAST) => Ok(None),
+            Err(e) => Err(Error::Protocol(e.to_string())),
+        }
     }
 }
 
@@ -169,6 +195,24 @@ mod tests {
         let mine = compare_code(&a, &ia, true).unwrap();
         assert_eq!(mine, other.join().unwrap());
         assert_eq!(mine.len(), 6);
+    }
+
+    #[test]
+    fn a_newer_device_is_understood() {
+        assert_eq!(postcard::to_stdvec(&Msg::Direct { network: String::new(), password: String::new() }).unwrap()[0] as u32, LAST, "count again when a message is added");
+        assert_eq!((agree(VERSION).unwrap(), agree(VERSION + 7).unwrap()), (VERSION, VERSION));
+        assert!(OLDEST == 0 || agree(OLDEST - 1).is_err());
+        let (a, b, ..) = pair();
+        let raw = |body: &[u8]| a.send(&[&(body.len() as u32).to_le_bytes(), body]).unwrap();
+        // A greeting with something more at its end, then a kind of message that does not exist yet.
+        raw(&[&postcard::to_stdvec(&Msg::Hello { version: 9, name: "new".into() }).unwrap()[..], &[1, 2, 3]].concat());
+        raw(&[LAST as u8 + 1, 4, 5, 6]);
+        a.say(&Msg::Ping).unwrap();
+        assert_eq!(b.hear().unwrap(), Msg::Hello { version: 9, name: "new".into() });
+        assert_eq!(b.hear().unwrap(), Msg::Ping);
+        // Nonsense within a kind that we know is still an error.
+        raw(&[4, 1]);
+        assert!(b.hear().is_err());
     }
 
     #[test]

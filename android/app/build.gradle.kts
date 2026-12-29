@@ -8,11 +8,17 @@ plugins {
 /** Which phones to build for. `-Pabi=x86_64` builds only for an emulator, which is quicker. */
 val abis = (findProperty("abi") as String? ?: "arm64-v8a,armeabi-v7a,x86_64").split(",")
 
-/** The key for signing a release. Without this file the debug key is used, for trying out. */
+/** The key for signing a release, not in git. Without it the debug key is used, for trying out: such an app takes no updates. */
 val keys = Properties().apply {
-    val file = rootProject.file("keystore.properties")
+    val file = rootDir.resolve("../keys/keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+
+/** The same version as everything else. */
+val version = Regex("(?m)^version = \"(\\d+)\\.(\\d+)\\.(\\d+)\"").find(rootDir.resolve("../Cargo.toml").readText())!!.groupValues.drop(1).map(String::toInt)
+
+/** Where newer versions are looked for. Another place only for trying it out; what is there must be signed just the same. */
+val updates = findProperty("updates") as String? ?: "https://github.com/voltdaddy/DaddyFiles/releases/latest/download"
 
 android {
     namespace = "org.daddyfiles.app"
@@ -23,14 +29,15 @@ android {
         applicationId = "org.daddyfiles.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.5.0"
+        versionCode = version[0] * 10_000 + version[1] * 100 + version[2]
+        versionName = version.joinToString(".")
+        buildConfigField("String", "UPDATES", "\"$updates\"")
         ndk { abiFilters += abis }
     }
 
     signingConfigs {
         if (!keys.isEmpty) create("release") {
-            storeFile = rootProject.file(keys.getProperty("storeFile"))
+            storeFile = rootDir.resolve("../keys").resolve(keys.getProperty("storeFile"))
             storePassword = keys.getProperty("storePassword")
             keyAlias = keys.getProperty("keyAlias")
             keyPassword = keys.getProperty("keyPassword")
@@ -46,7 +53,13 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // The tests run on the PC, where Android's own classes do nothing.
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -74,7 +87,8 @@ val rust = tasks.register<Exec>("rust") {
     )
 }
 
-tasks.named("preBuild") { dependsOn(rust) }
+// `-Pnorust` for the tests of the Kotlin part, which need no library.
+if (findProperty("norust") == null) tasks.named("preBuild") { dependsOn(rust) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
@@ -84,4 +98,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     // Plays videos and music in the preview.
     implementation("androidx.media3:media3-exoplayer:1.11.2")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

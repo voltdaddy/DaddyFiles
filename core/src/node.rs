@@ -8,7 +8,7 @@ use crate::identity::{DeviceId, Identity, Peers, random};
 use crate::link::{Link, Secure};
 use crate::receive::{self, Session};
 use crate::send::{self, Job, JobFile, Target};
-use crate::wire::{MAX_FILES, Msg, Token, TransferId, VERSION};
+use crate::wire::{MAX_FILES, Msg, Token, TransferId, agree};
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -381,8 +381,9 @@ fn greet(node: &Arc<Inner>, socket: TcpStream) -> Result<()> {
         return Ok(());
     }
     let result = match first {
-        Msg::Hello { version: VERSION, name } => receive::control(node, link.clone(), clean_name(&name)),
-        Msg::Hello { .. } => link.say(&Msg::Broken("it has another version of the app".into())),
+        Msg::Hello { version, name } if agree(version).is_ok() => receive::control(node, link.clone(), clean_name(&name)),
+        // Shown there as it is.
+        Msg::Hello { .. } => link.say(&Msg::Broken("This DaddyFiles is too old for the other device. Update it in the settings.".into())),
         Msg::Data { token } => receive::data(node, link.clone(), token),
         _ => Ok(()),
     };

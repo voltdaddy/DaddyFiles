@@ -1,0 +1,19 @@
+# Once a month one proposal for each part, with all newer libraries together. The checks then say whether it still works.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: monthly }
+    groups: { rust: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: monthly }
+    groups: { web: { patterns: ["*"] } }
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: monthly }
+    groups: { android: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

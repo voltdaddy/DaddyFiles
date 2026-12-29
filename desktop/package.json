@@ -1,12 +1,12 @@
 {
   "name": "daddyfiles-desktop",
   "private": true,
-  "version": "0.5.0",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
     "dev": "vite",
     "web": "tsc --noEmit && vite build",
+    "test": "node --test src/*.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

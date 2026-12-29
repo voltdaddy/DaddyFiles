@@ -28,6 +28,9 @@ pub enum Error {
     Closed,
     #[error("the other device does not answer")]
     Silent,
+    /// One of the two needs an update. The text says which.
+    #[error("{0}")]
+    TooOld(String),
     #[error("encryption: {0}")]
     Crypto(String),
     #[error("the other device sent something unexpected: {0}")]

@@ -2,55 +2,14 @@
 import { createMemo, createSignal, For, onCleanup, onMount } from "solid-js";
 import { Animal } from "./animals";
 import { type Device, now, picked, theme, toggle } from "./core";
+import { nameLines, places } from "./places";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 /** Three waves are on their way at a time, so one leaves every third of this. */
 const BEAT = 4200;
-/** What a device takes, with its name, and what this PC takes in the middle. */
-const BOX = { w: 118, h: 98, middle: 104 };
 const LEAST = 38;
 /** The outer ring lies just inside. */
 const most = (w: number, h: number, edge = 2) => Math.min(w, h) / 2 - edge;
-
-/** At most two lines of 17 letters. Breaks at a space where there is a good one, and says so when something is missing. */
-export function nameLines(name: string, wide = 17): string[] {
-  const all = [...name.trim()];
-  const text = (from: number, to?: number) => all.slice(from, to).join("").trim();
-  if (all.length <= wide) return [text(0)];
-  const space = all.lastIndexOf(" ", wide);
-  const cut = space >= wide / 2 ? space : wide;
-  const rest = [...text(cut)];
-  return [text(0, cut), rest.length <= wide ? rest.join("") : rest.slice(0, wide - 3).join("").trim() + "..."];
-}
-
-/** A place for each: the nearer, the nearer to the middle, and never one upon the other. In pixels from the middle. */
-function places(keys: string[], far: number[], width: number, height: number): [number, number][] {
-  const rx = (width - BOX.w) / 2, ry = (height - BOX.h) / 2;
-  const at = keys.map((k, i): [number, number] => {
-    // The direction means nothing, but it stays the same for the same device.
-    let h = 17;
-    for (let j = 0; j < k.length; j++) h = (Math.imul(h, 31) + k.charCodeAt(j)) | 0;
-    const angle = ((h & 0xffff) / 65536) * 2 * Math.PI, r = 0.45 + 0.55 * far[i];
-    return [Math.cos(angle) * rx * r, Math.sin(angle) * ry * r];
-  });
-  const within = (v: number, most: number) => Math.min(most, Math.max(-most, v));
-  for (let turn = 0; turn < 120; turn++) for (let i = 0; i < at.length; i++) {
-    for (let j = -1; j < i; j++) {
-      // -1 is this PC, in the middle. It does not move.
-      const other = j < 0 ? [0, 0] : at[j];
-      const dx = at[i][0] - other[0], dy = at[i][1] - other[1];
-      const needX = (j < 0 ? (BOX.w + BOX.middle) / 2 : BOX.w) - Math.abs(dx), needY = (j < 0 ? (BOX.h + BOX.middle) / 2 : BOX.h) - Math.abs(dy);
-      if (needX <= 0 || needY <= 0) continue;
-      // The shorter way out, now and then the other one, or three in a corner would block each other.
-      const axis = needX < needY === (turn % 5 !== 4) ? 0 : 1;
-      const push = (axis ? needY : needX) * (j < 0 ? 1 : 0.5) * ((axis ? dy : dx) < 0 ? -1 : 1);
-      at[i][axis] += push;
-      if (j >= 0) at[j][axis] -= push;
-    }
-    at[i] = [within(at[i][0], rx), within(at[i][1], ry)];
-  }
-  return at;
-}
 
 /** Rings and waves, drawn with exactly as many dots as the screen has. */
 function Waves() {

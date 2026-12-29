@@ -1,5 +1,7 @@
 //! The core for the screens, whatever they are written in: questions and answers in JSON.
 
+pub mod update;
+
 use daddyfiles_core::{cable, Config, DeviceId, Node, Peer, Pick, State, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -44,6 +46,8 @@ enum Request {
     Target { folder: PathBuf },
     /// The download folder of this user, wherever it was moved to.
     Downloads,
+    /// Whether the newest version on GitHub is genuine, and newer than this one.
+    Update { text: String, signature: String },
     /// Size and number of files of something that was chosen.
     Weigh { path: PathBuf },
 }
@@ -94,6 +98,10 @@ fn handle(request: Request) -> Result<Value, Box<dyn std::error::Error>> {
             let (found, _) = daddyfiles_core::files::collect(&[Pick::from(path)]);
             return Ok(json!({ "size": found.iter().map(|f| f.size).sum::<u64>(), "files": found.iter().filter(|f| !f.folder).count(), "folder": path.is_dir() }));
         }
+        Request::Update { text, signature } => {
+            let have = env!("CARGO_PKG_VERSION");
+            return Ok(json!({ "have": have, "update": update::check(text, signature, have)? }));
+        }
         Request::Qr { text } => {
             let code = qrcode::QrCode::new(text).map_err(|e| e.to_string())?;
             let rows: Vec<String> = code.to_colors().chunks(code.width()).map(|r| r.iter().map(|c| c.select('#', ' ')).collect()).collect();
@@ -104,7 +112,7 @@ fn handle(request: Request) -> Result<Value, Box<dyn std::error::Error>> {
     let node = node()?;
     let transfer = |key: &str| node.board().get(key).ok_or("this transfer is no longer there");
     match request {
-        Request::Start { .. } | Request::Downloads | Request::Weigh { .. } | Request::Qr { .. } => {}
+        Request::Start { .. } | Request::Downloads | Request::Weigh { .. } | Request::Qr { .. } | Request::Update { .. } => {}
         Request::Direct { network, password } => node.offer_direct(network.zip(password)),
         Request::NetworkChanged => node.network_changed(),
         Request::LookAgain => node.look_again(),

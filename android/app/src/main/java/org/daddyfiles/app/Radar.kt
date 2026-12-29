@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /** At most two lines of 17 letters. Breaks at a space where there is a good one, and says so when something is missing. */
@@ -114,19 +115,33 @@ fun places(keys: List<String>, far: List<Float>, width: Float, height: Float, bo
                 if ((needX < needY) == (turn % 5 != 4)) {
                     val push = needX * share * if (dx < 0) -1 else 1
                     x[i] += push
-                    if (j >= 0) x[j] -= push
+                    if (j >= 0) x[j] = (x[j] - push).coerceIn(-rx, rx)
                 } else {
                     val push = needY * share * if (dy < 0) -1 else 1
                     y[i] += push
-                    if (j >= 0) y[j] -= push
+                    if (j >= 0) y[j] = (y[j] - push).coerceIn(-ry, ry)
                 }
             }
             x[i] = x[i].coerceIn(-rx, rx)
             y[i] = y[i].coerceIn(-ry, ry)
         }
     }
-    return keys.indices.map { x[it] to y[it] }
+    val at = keys.indices.map { x[it] to y[it] }
+    // So much may lie upon each other: there is some room around every picture.
+    fun laps(a: Pair<Float, Float>, b: Pair<Float, Float>, w: Float, h: Float) = w - abs(a.first - b.first) > LAP && h - abs(a.second - b.second) > LAP
+    fun onMiddle(a: Pair<Float, Float>) = laps(a, 0f to 0f, (boxWidth + middle) / 2, (boxHeight + middle) / 2)
+    if (at.indices.none { i -> onMiddle(at[i]) || (0 until i).any { laps(at[i], at[it], boxWidth, boxHeight) } }) return at
+    // When pushing does not make room for all, everybody goes to the nearest free place of a tidy pattern.
+    fun along(r: Float, box: Float): List<Float> {
+        val n = (2 * r / (0.9f * box)).toInt() + 1
+        return if (n < 2) listOf(0f) else List(n) { -r + 2 * r * it / (n - 1) }
+    }
+    val free = along(ry, boxHeight).flatMap { b -> along(rx, boxWidth).map { a -> a to b } }.filterNot(::onMiddle).toMutableList()
+    if (free.size < at.size) return at
+    return at.map { a -> free.minBy { hypot(it.first - a.first, it.second - a.second) }.also(free::remove) }
 }
+
+private const val LAP = 11f
 
 @Composable
 fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().height(animateDpAsState(if (devices.size > 5) 470.dp else 410.dp, tween(260, easing = Settling), label = "tall").value), Alignment.Center) {

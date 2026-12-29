@@ -2,7 +2,9 @@
 #![windows_subsystem = "windows"]
 
 mod near;
+mod report;
 mod thumb;
+mod update;
 
 use serde_json::{Map, Value, json};
 use std::fs;
@@ -205,6 +207,12 @@ fn thumbnail(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: tauri::http:
     if chosen(ctx.app_handle(), &path).is_err() { answer(None) } else { thumb::ask(path, size, query.ends_with('i'), answer) }
 }
 
+/// What the user can send when something went wrong.
+#[tauri::command(async)]
+fn report_text(notes: tauri::State<Notes>) -> String {
+    report::text(&notes.home)
+}
+
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -300,8 +308,10 @@ fn entry(t: &Value) -> Value {
 }
 
 fn main() {
+    update::tidy();
     let home = home();
     let _ = fs::create_dir_all(&home);
+    report::watch(&home);
     let testing = std::env::var_os("DADDYFILES_HOME").is_some();
     let mut app = tauri::Builder::default();
     if !testing {
@@ -311,7 +321,7 @@ fn main() {
     let done = app
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![ask, settings, set, history, clear_history, open_target, allow, open_file, show_file, direct_join, direct_leave])
+        .invoke_handler(tauri::generate_handler![ask, settings, set, history, clear_history, open_target, allow, open_file, show_file, direct_join, direct_leave, report_text, update::update_look, update::update_take])
         .register_asynchronous_uri_scheme_protocol("thumb", thumbnail)
         .setup(move |app| {
             let notes = Notes::open(home.clone());

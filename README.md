@@ -7,7 +7,19 @@ Sends files between phones and PCs, straight from one device to the other. Open 
 - **Several devices at once.** Each one runs on its own. A slow or failed one does not hold up the others.
 - **Private.** TLS 1.3 with a key for each device. The first time, both screens show the same six digits.
 
-How it works and why is in [docs/DESIGN.md](docs/DESIGN.md).
+How it works and why is in [docs/DESIGN.md](docs/DESIGN.md). What is new is in [CHANGELOG.md](CHANGELOG.md).
+
+## Download
+
+From the [newest release](https://github.com/voltdaddy/DaddyFiles/releases/latest):
+
+- **Phone** (Android 10 or newer): `DaddyFiles-….apk`. Android asks once whether your browser may install apps.
+- **PC** (Windows 10 or 11): `DaddyFiles.exe`. It needs no installing; put it into a folder of your own.
+  It has no paid certificate, so Windows may warn that it does not know the program: More info, Run anyway.
+
+Newer versions come from inside the app: **Settings, Check for updates**. It asks GitHub only when you press it, and installs only what is
+signed with the key of DaddyFiles. Something went wrong? **Report a problem** beside it shows a short text that you can send, or open an
+[issue](https://github.com/voltdaddy/DaddyFiles/issues). Nothing is ever sent by itself.
 
 ## State
 
@@ -21,7 +33,7 @@ How it works and why is in [docs/DESIGN.md](docs/DESIGN.md).
 | Direct Wi-Fi link between two phones | Works between two emulators, not yet tried with two real phones |
 | Direct link between two PCs | No. They need the same network |
 
-Earlier versions, each with its app files and its source, are in `versions/` on the developer's PC.
+The tests of the core and of both apps run before every release. Real phones differ more than emulators do, so reports from other phones than an S25 are very welcome.
 
 ## Connecting
 
@@ -68,6 +80,17 @@ cd android
 gradlew assembleRelease                  # all phones
 gradlew assembleRelease -Pabi=x86_64     # only the emulator, quicker
 ```
+
+## Making a release
+
+Raise the version in `Cargo.toml` (everything else takes it from there), say what is new in `CHANGELOG.md`, commit and push. Then:
+
+```
+.\release.ps1            # tests, builds and signs everything into dist/
+.\release.ps1 -Publish   # the same, and puts it on GitHub, where every app finds it
+```
+
+It needs the folder `keys/`, which is not in git. Whoever builds without it gets an app with a debug key, which takes no updates.
 
 ## Trying it without a phone
 

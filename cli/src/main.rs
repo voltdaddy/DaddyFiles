@@ -54,6 +54,34 @@ impl Args {
     }
 }
 
+/// For whoever makes the releases. See `release.ps1`.
+fn updates(what: &str, words: &[String]) -> Outcome {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    match (what, words) {
+        ("update-key", [secret, public]) => {
+            if std::path::Path::new(secret).exists() {
+                return Err(format!("{secret} is there already. Without it nobody who has the app would get an update any more, so it is left alone.").into());
+            }
+            let made = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).map_err(|_| "no key could be made")?;
+            let pair = Ed25519KeyPair::from_pkcs8(made.as_ref()).map_err(|_| "no key could be made")?;
+            std::fs::write(secret, made.as_ref())?;
+            std::fs::write(public, hex(pair.public_key().as_ref()))?;
+        }
+        ("update-sign", [secret, text, signature]) => {
+            let pair = Ed25519KeyPair::from_pkcs8(&std::fs::read(secret)?).map_err(|_| format!("{secret} is not a key for updates"))?;
+            std::fs::write(signature, hex(pair.sign(&std::fs::read(text)?).as_ref()))?;
+        }
+        // Exactly what the apps will do with it.
+        ("update-check", [text, signature, have]) => match api::update::check(&std::fs::read_to_string(text)?, &std::fs::read_to_string(signature)?, have)? {
+            Some(u) => println!("{} is a genuine update for {have}", u.version),
+            None => return Err(format!("nothing newer than {have}").into()),
+        },
+        _ => return Err("dfiles update-key SECRET PUBLIC, update-sign SECRET TEXT SIGNATURE, update-check TEXT SIGNATURE VERSION".into()),
+    }
+    Ok(())
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
@@ -67,8 +95,10 @@ fn run() -> Outcome {
         println!("{HELP}");
         return Ok(());
     };
-    if command == "bench" {
-        return bench(&args);
+    match &command[..] {
+        "bench" => return bench(&args),
+        "update-key" | "update-sign" | "update-check" => return updates(command, &args.words[1..]),
+        _ => {}
     }
     let home = args.get("home").map(PathBuf::from).or_else(|| std::env::home_dir().map(|h| h.join(".dfiles"))).ok_or("no home folder; use --home")?;
     let target = if command == "receive" { args.to.first().map(PathBuf::from) } else { None }.unwrap_or_else(|| home.join("received"));

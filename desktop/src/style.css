@@ -122,6 +122,7 @@ input::placeholder { color: var(--dim); }
 .wire em:nth-child(2) { animation-delay: -0.5s !important; }
 .wire em:nth-child(3) { animation-delay: -1s !important; }
 @keyframes along { 0% { transform: translateX(0) scale(0); } 50% { transform: translateX(46px) scale(1); } 100% { transform: translateX(92px) scale(0); } }
+.news { list-style: disc; padding-left: 20px; margin-top: 10px; font-size: 14px; }
 .looking { text-align: center; padding: 0 12px 6px; }
 
 .devices { display: flex; flex-direction: column; gap: 7px; }

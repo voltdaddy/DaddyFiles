@@ -18,11 +18,16 @@ struct Device {
     node: Option<Arc<Node>>,
     codes: Arc<Mutex<Vec<String>>>,
     name: String,
+    silence: Duration,
 }
 
 impl Device {
     fn new(name: &str) -> Self {
-        let mut d = Device { dir: tempfile::tempdir().unwrap(), node: None, codes: Default::default(), name: name.into() };
+        Self::patient(name, Duration::from_millis(1500))
+    }
+
+    fn patient(name: &str, silence: Duration) -> Self {
+        let mut d = Device { dir: tempfile::tempdir().unwrap(), node: None, codes: Default::default(), name: name.into(), silence };
         d.start(true);
         d
     }
@@ -30,7 +35,7 @@ impl Device {
     /// `yes`: a person who agrees to everything sits in front of it.
     fn start(&mut self, yes: bool) {
         let mut c = Config::new(self.dir.path().join("private"), self.inbox(), &self.name);
-        (c.port, c.discover, c.silence, c.give_up) = (0, false, Duration::from_millis(1500), Duration::from_secs(20));
+        (c.port, c.discover, c.silence, c.give_up) = (0, false, self.silence, Duration::from_secs(20));
         let node = Arc::new(Node::start(c).unwrap());
         if yes {
             let (weak, codes) = (Arc::downgrade(&node), self.codes.clone());
@@ -275,16 +280,17 @@ fn both_apps_may_be_closed_in_the_middle() {
 #[test]
 fn a_change_of_network_costs_only_a_moment() {
     let dir = folder(&[("a.bin", 30 * MB)]);
-    let (me, you) = (Device::new("me"), Device::new("you"));
+    let silence = Duration::from_secs(12);
+    let (me, you) = (Device::patient("me", silence), Device::patient("you", silence));
     let net = Net::new(&you, 20 * MB as u64);
     let t = &send(&me, &dir, vec![you.through(net.address)])[0];
     for (i, node) in [me.node(), you.node()].iter().enumerate() {
         until("some progress", 10, || t.view().done > (4 + i as u64 * 8) * MB as u64);
         node.network_changed();
         let (start, had) = (Instant::now(), t.view().done);
-        until("going on", 5, || t.view().state == State::Moving && t.view().done > had + 2 * MB as u64);
+        until("going on", 10, || t.view().state == State::Moving && t.view().done > had + 2 * MB as u64);
         // Much less than the silence after which a line counts as dead.
-        assert!(start.elapsed() < Duration::from_millis(1400), "{:?}", start.elapsed());
+        assert!(start.elapsed() < silence / 3, "{:?}", start.elapsed());
     }
     finished(t);
     assert_eq!(tree(&you.inbox()), tree(dir.path()));

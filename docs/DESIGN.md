@@ -100,6 +100,17 @@ and what to press. A link made that way ends by itself when the files are over, 
 Measured on 28 December 2026, S25 and Intel AX200, 80 MHz: 65 to 90 MB/s from PC to phone with Wi-Fi Direct,
 70 to 80 MB/s from phone to PC with the phone's hotspot. The other combinations are much slower, so the app chooses by direction.
 
+## Versions and updates
+
+- **Old and new together.** `VERSION` in `wire.rs` is the language, not the number of the app. Both sides use the lower of the two, new kinds of messages are
+  only added at the end, and unknown ones are passed over. Only a device older than `OLDEST` is told to update.
+- **Updates** come from the releases on GitHub, only when the user presses the button. `update.json` names the files with their size and SHA-256, and `update.sig`
+  is an Ed25519 signature of it. The public half of the key is in `api/src/update.pub`. So a stolen GitHub account is not enough to bring another
+  program to anybody. A lower version is never taken.
+- **On Android** the system installs it, asks the first time, and refuses an app with another signing key. **On Windows** the program renames itself, puts the
+  new one in its place and starts it; if anything fails, the old one is back.
+- **Reports** hold the version, the model and the last fault, without names of files. The user reads them and sends them himself.
+
 ## Phone screens
 
 - The pages of all six categories are made while nobody touches anything, and stay. Changing over only moves two finished pages:
