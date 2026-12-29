@@ -9,4 +9,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 api = { path = "../api" }
-jni = "0.21"
+jni = "0.22"
