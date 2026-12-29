@@ -1,7 +1,11 @@
 package org.daddyfiles.app
 
 import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -12,6 +16,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -29,7 +34,8 @@ import java.io.File
 import java.net.Inet4Address
 
 enum class Mode { Grid, List, Compact }
-enum class SortBy { Name, Duration, Size, Date }
+/** `Default` is only for apps: a plain list of names and sizes. */
+enum class SortBy { Default, Name, Duration, Size, Date }
 
 data class ViewOptions(val mode: Mode, val columns: Int, val by: SortBy, val down: Boolean)
 
@@ -49,11 +55,22 @@ object Model {
         private set
     var addresses by mutableStateOf<List<String>>(emptyList())
         private set
-    var devices by mutableStateOf<List<Device>>(emptyList())
-        private set
+    private var found by mutableStateOf<List<Device>>(emptyList())
+
+    /** Everybody: those in the same network, those heard over Bluetooth, and those known from before. */
+    val devices: List<Device> by derivedStateOf {
+        val around = Near.around.toMap()
+        val seen = found.mapNotNull { it.id?.take(Near.LETTERS) }.toSet()
+        found.map { d -> around[d.id?.take(Near.LETTERS)]?.let { d.copy(heard = it, phone = it.phone) } ?: d } +
+            around.values.filter { it.short !in seen && it.name.isNotBlank() }.sortedBy { it.short }.map { Device(null, it.name, it.phone, "", false, false, it) }
+    }
     var peers by mutableStateOf<List<Peer>>(emptyList())
         private set
     var transfers by mutableStateOf<List<Transfer>>(emptyList())
+        private set
+    var usbOn by mutableStateOf(false)
+        private set
+    var cabled by mutableStateOf<List<Device>>(emptyList())
         private set
     var history by mutableStateOf<List<Past>>(emptyList())
         private set
@@ -69,6 +86,15 @@ object Model {
     val views = mutableStateMapOf<Category, ViewOptions>()
 
     /** How the received files are listed. */
+    /** The first page has been seen. */
+    var ready by mutableStateOf(true)
+        private set
+
+    fun begin() {
+        ready = true
+        prefs.edit().putBoolean("ready", true).apply()
+    }
+
     var receivedView by mutableStateOf(ViewOptions(Mode.List, 3, SortBy.Date, true))
         private set
 
@@ -107,6 +133,7 @@ object Model {
         if (this::app.isInitialized) return
         app = application
         Zoo.open(app)
+        ready = prefs.getBoolean("ready", false)
         dark = if (prefs.contains("dark")) prefs.getBoolean("dark", false) else null
         Category.entries.forEach { c ->
             views[c] = kept("$c") ?: usual(c)
@@ -122,6 +149,9 @@ object Model {
                     Library.tidyOutbox(app)
                 }
                 stayInDirectNetworks()
+                app.registerReceiver(object : BroadcastReceiver() {
+                    override fun onReceive(c: Context, intent: Intent) = if (visible) Near.again(app) else Unit
+                }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
                 Direct.tidy(app)
                 while (true) {
                     look(withContext(Dispatchers.IO) { Snapshot(Core.ask("state")) })
@@ -141,24 +171,25 @@ object Model {
     private fun keep(name: String, v: ViewOptions) = prefs.edit().putString("view-$name", "${v.mode} ${v.columns} ${v.by} ${v.down}").apply()
 
     private fun usual(c: Category) = when (c) {
-        Category.Apps -> ViewOptions(Mode.Grid, 4, SortBy.Date, true)
+        Category.Apps -> ViewOptions(Mode.List, 4, SortBy.Default, false)
         Category.Photos -> ViewOptions(Mode.Grid, 3, SortBy.Date, true)
         Category.Videos -> ViewOptions(Mode.Grid, 2, SortBy.Date, true)
         else -> ViewOptions(Mode.List, 3, SortBy.Date, true)
     }
 
     private fun look(s: Snapshot) {
-        if (id != s.id) {
-            id = s.id
-            if (visible) Near.call(app, id)
-        }
+        val other = id != s.id || name != s.name
+        id = s.id
         name = s.name
+        if (other && visible) Near.call(app, id, name)
         addresses = s.addresses
         peers = s.peers
-        devices = s.devices
-        val done = s.completed(transfers)
+        found = s.devices
+        usbOn = s.usbOn
+        cabled = s.cabled
         transfers = s.transfers
-        done.forEach(::remember)
+        s.transfers.forEach { if (it.state == "done" && noted.add(it.key)) remember(it) }
+        Reach.improve(app, s.transfers, s.offers)
         if (active.any { it.state != "asking" }) TransferService.start(app)
     }
 
@@ -176,7 +207,12 @@ object Model {
         }
     }
 
-    fun send(to: List<Device>, then: () -> Unit) {
+    /** First the way there, if there is none yet, then the files. */
+    fun send(to: List<Device>, then: () -> Unit) = Reach.send(app, to, chosen.values.sumOf { it.size }) { ready -> deliver(ready, then) }
+
+    fun sendByCable(to: Device, then: () -> Unit) = deliver(listOf(to), then, true)
+
+    private fun deliver(to: List<Device>, then: () -> Unit, cable: Boolean = false) {
         val items = chosen.values.toList()
         run(then = {
             chosen.clear()
@@ -194,7 +230,7 @@ object Model {
             }
             items.filter { it.category == Category.Contacts }.takeIf { it.isNotEmpty() }?.let { add(Library.cards(app, it).path) }
             val targets = JSONArray()
-            to.forEach { targets.put(JSONObject().put("name", it.name).put("address", it.address).put("id", it.id ?: JSONObject.NULL)) }
+            to.forEach { targets.put(JSONObject().put("name", it.name).put("address", it.address).put("id", it.id ?: JSONObject.NULL).put("cable", cable)) }
             val answer = Core.ask("send", "picks" to picks, "targets" to targets)
             val left = answer.getJSONArray("left_out")
             if (left.length() > 0) scope.launch { note = "Left out: " + left.getString(0) + if (left.length() > 1) ", and ${left.length() - 1} more" else "" }
@@ -222,6 +258,9 @@ object Model {
             }
         }
     }
+
+    /** Our own network has ended, so nobody is told about it any more. */
+    fun shut() = Near.shut(app)
 
     /** For things that nobody waits for. */
     fun tell(what: String, vararg args: Pair<String, Any?>) {
@@ -292,7 +331,8 @@ object Model {
     /** Finding others needs messages that Android normally holds back to save the battery. */
     fun setVisible(on: Boolean, context: Context) {
         visible = on
-        if (on) Near.call(context, id) else if (active.isEmpty()) Near.quiet()
+        if (on) Near.call(app, id, name) else if (active.isEmpty()) Near.quiet()
+        Reach.awake(app, on)
         if (multicast == null) multicast = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.createMulticastLock("daddyfiles")?.apply { setReferenceCounted(false) }
         runCatching { if (on) multicast?.acquire() else if (active.isEmpty()) multicast?.release() }
     }
@@ -301,11 +341,17 @@ object Model {
 
     private val historyFile by lazy { File(app.filesDir, "history.json") }
 
+    /** Small files begin and end between two looks at the core, so it counts only whether a transfer is in the history already. */
+    private val noted = HashSet<String>()
+
     private fun remember(t: Transfer) {
         history = (listOf(Past.of(t)) + history).take(300)
         saveHistory()
-        // So that received pictures appear in the gallery.
-        if (!t.sending) MediaScannerConnection.scanFile(app, arrayOf(target.path), null, null)
+        // So that received pictures appear in the gallery. Only these files, never the whole folder: when Android comes upon
+        // a file there that is just arriving, it takes it for somebody else's and hides it from this app.
+        if (!t.sending) scope.launch(Dispatchers.IO) {
+            runCatching { savedFiles(t.key) { some -> if (some.isNotEmpty()) MediaScannerConnection.scanFile(app, some.map { File(target, it).path }.toTypedArray(), null, null) } }
+        }
     }
 
     fun clearHistory() {

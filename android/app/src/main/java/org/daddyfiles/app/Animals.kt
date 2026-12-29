@@ -32,7 +32,8 @@ object Zoo {
 
     fun open(context: Context) {
         val p = context.getSharedPreferences("animals", Context.MODE_PRIVATE)
-        p.all.forEach { (k, v) -> if (v is Int) given[k] = v }
+        // Devices are known by the first half of their id, which is also what Bluetooth carries.
+        p.all.forEach { (k, v) -> if (v is Int) given.putIfAbsent(k.take(Near.LETTERS), v) }
         kept = p
     }
 
@@ -65,7 +66,7 @@ object Zoo {
 /** The animal of a device, so that people find theirs at a glance. Nobody has to choose one. */
 @Composable
 fun Animal(key: String, size: Dp, modifier: Modifier = Modifier) {
-    val (animal, ground) = remember(key) { Zoo.of(key, faces.size, grounds.size) }
+    val (animal, ground) = remember(key) { Zoo.of(if (key.length == 64) key.take(Near.LETTERS) else key, faces.size, grounds.size) }
     Box(modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(grounds[ground])) {
         Canvas(Modifier.fillMaxSize()) { scale(this.size.width / 100f, Offset.Zero) { faces[animal](Pen(this)) } }
     }

@@ -27,6 +27,9 @@ pub struct Target {
     /// The id came from a code that was scanned from its screen, so there is nothing left to compare.
     #[serde(default)]
     pub scanned: bool,
+    /// The user chose the USB cable. No other way is taken without being asked.
+    #[serde(default)]
+    pub cable: bool,
 }
 
 /// Kept on disk until every device has everything.
@@ -96,6 +99,15 @@ pub(crate) fn run(node: Arc<Inner>, file: Arc<JobFile>, index: usize, transfer: 
             transfer.stop(error.to_string(), true);
             break;
         }
+        let pulled = {
+            let job = file.job.lock().unwrap();
+            crate::cable::forget();
+            job.targets[index].cable && !crate::cable::over(job.targets[index].address.ip())
+        };
+        if pulled {
+            transfer.stop("The USB cable was taken out", true);
+            break;
+        }
         let done = transfer.view().done;
         if done > before {
             (news, before, wait) = (Instant::now(), done, Duration::from_millis(300));
@@ -150,7 +162,7 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
             }
         }
     };
-    let address = target.id.and_then(heard).unwrap_or(target.address);
+    let address = if target.cable { target.id.and_then(|id| node.on_cable(&id)) } else { target.id.and_then(heard) }.unwrap_or(target.address);
     let link = Arc::new(node.secure.connect(address, Duration::from_secs(5))?);
     node.track(&link);
     if target.id.is_some_and(|id| id != link.peer) {
@@ -174,7 +186,7 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
     let known = node.peers.get(&link.peer);
     let mut confirmed = known.is_some() || target.scanned;
     transfer.list(sources.iter().map(|s| (s.path.clone(), s.size, s.folder)));
-    transfer.edit(|v| (v.peer, v.name, v.address, v.code) = (Some(link.peer), name.clone(), Some(address), (!confirmed).then_some(code)));
+    transfer.edit(|v| (v.peer, v.name, v.address, v.cable, v.code) = (Some(link.peer), name.clone(), Some(address), target.cable, (!confirmed).then_some(code)));
     transfer.set(if confirmed { State::Waiting } else { State::Compare });
 
     let (mut paused, mut accepted) = (false, None);
@@ -204,7 +216,9 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
         }
     };
     *met = true;
-    node.peers.put(link.peer, Peer { name, address: Some(address), auto_accept: known.is_some_and(|p| p.auto_accept) })?;
+    // Every cable has other addresses, so that one is worth nothing tomorrow.
+    let lasting = if target.cable { known.as_ref().and_then(|p| p.address) } else { Some(address) };
+    node.peers.put(link.peer, Peer { name, address: lasting, auto_accept: known.is_some_and(|p| p.auto_accept) })?;
     {
         let mut job = file.job.lock().unwrap();
         (job.targets[index].id, job.targets[index].address) = (Some(link.peer), address);

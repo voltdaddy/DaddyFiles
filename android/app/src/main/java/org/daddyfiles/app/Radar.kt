@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,7 +129,7 @@ fun places(keys: List<String>, far: List<Float>, width: Float, height: Float, bo
 }
 
 @Composable
-private fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().height(animateDpAsState(if (devices.size > 5) 470.dp else 410.dp, tween(260, easing = Settling), label = "tall").value), Alignment.Center) {
+fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().height(animateDpAsState(if (devices.size > 5) 470.dp else 410.dp, tween(260, easing = Settling), label = "tall").value), Alignment.Center) {
     val density = LocalDensity.current
     val beat by rememberInfiniteTransition(label = "radar").animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "beat")
     val (green, soft) = c.green to c.soft
@@ -148,7 +150,7 @@ private fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -
         Say("You", size = 12.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
     }
     val (boxW, boxH) = 112f to 98f
-    val far = devices.map { Near.of(it) ?: 0.55f }
+    val far = devices.map { it.heard?.far ?: 0.55f }
     val at = remember(devices.map { it.key }, far, maxWidth, maxHeight) { places(devices.map { it.key }, far, maxWidth.value, maxHeight.value, boxW, boxH, 74f) }
     devices.forEachIndexed { i, d ->
         key(d.key) {
@@ -201,46 +203,24 @@ private fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -
 }
 
 @Composable
-fun SendTo(onBack: () -> Unit, onSent: () -> Unit) {
+fun SendTo(onBack: () -> Unit, onUsb: () -> Unit, onSent: () -> Unit) {
     val context = LocalContext.current
     var picked by remember { mutableStateOf(setOf<String>()) }
     var address by rememberSaveable { mutableStateOf("") }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    var turn by remember { mutableIntStateOf(0) }
     val chosen = Model.chosen.values
     val devices = Model.devices + Model.typed
-    val here = devices.filter { it.near }
+    val here = devices.filter { it.here }
     // More than fit around the middle go into a list below.
     val around = here.take(9)
-    val others = here.drop(9) + devices.filter { !it.near }
+    val others = here.drop(9) + devices.filter { !it.here }
     val focus = LocalFocusManager.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { turn++ }
-    LaunchedEffect(Unit) {
-        // For near and far. Without it everybody stands at the same distance.
-        if (!asked && Near.permissions.any { !granted(context, it) }) ask.launch(Near.permissions.toTypedArray())
-        asked = true
-    }
-    var off by remember { mutableStateOf(Near.off(context)) }
-    // Switching Bluetooth on or off while the radar is open counts at once.
+    val need = rememberNeed()
     DisposableEffect(Unit) {
-        val watch = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                val now = Near.off(context)
-                if (now != off) {
-                    Near.quiet()
-                    off = now
-                    turn++
-                }
-            }
-        }
-        context.registerReceiver(watch, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-        onDispose { context.unregisterReceiver(watch) }
-    }
-    DisposableEffect(turn, Model.id) {
-        Near.call(context, Model.id)
         Near.listen(context)
-        onDispose { Near.deaf() }
+        onDispose { Near.deaf(context) }
     }
+    DisposableEffect(Unit) { onDispose { if (Reach.step is Reach.Failed) Reach.cancel() } }
+    BackHandler(Reach.step is Reach.Going) { Reach.cancel() }
     fun pick(d: Device) {
         picked = if (d.key in picked) picked - d.key else picked + d.key
     }
@@ -253,18 +233,15 @@ fun SendTo(onBack: () -> Unit, onSent: () -> Unit) {
         address = ""
     }
     Column(Modifier.fillMaxSize().background(c.body)) {
-        TopBar("Send to", Icons.Back, "Back", onBack)
+        TopBar("Send to", Icons.Back, "Back", onBack, { UsbButton(onUsb) })
         Page {
             Say("${plural(chosen.size, "item")}${chosen.sumOf { it.size }.let { if (it > 0) ", " + size(it) else "" }}. Touch one or more devices.", color = c.dim, align = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Radar(around, picked, ::pick)
             Column {
-            Coming(off) { Say(
-                "Turn on Bluetooth to see who is near and who is far", size = 14.sp, color = c.green, weight = FontWeight.SemiBold, align = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } }.padding(vertical = 10.dp),
-            ) }
+            Missing(need)
             Coming(here.isEmpty()) { Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
                 Strong("Looking for devices", size = 17.sp)
-                Say("Open DaddyFiles on the other device. Both must be on the same Wi-Fi, or in a direct link.", size = 14.sp, color = c.dim, align = TextAlign.Center)
+                Say("On the other phone press Receive. On a PC just open DaddyFiles.", size = 14.sp, color = c.dim, align = TextAlign.Center)
             } }
             Coming(others.isNotEmpty()) { Card(Modifier.animateContentSize(tween(240, easing = Settling))) {
                 Strong(if (here.size > 9) "More devices" else "Seen before", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
@@ -277,26 +254,44 @@ fun SendTo(onBack: () -> Unit, onSent: () -> Unit) {
                         Animal(d.key, 44.dp)
                         Column(Modifier.weight(1f)) {
                             Strong(d.name, lines = 1)
-                            Hint(if (d.near) "Nearby" else "Not here now, last at ${d.address.substringBefore(':')}", lines = 1)
+                            Hint(if (d.here) "Nearby" else "Not here now", lines = 1)
                         }
                         Tick(on)
                     }
                 }
             } }
             }
-            DirectLink(true)
-            Card(pad = 16.dp, gap = 6.dp) {
-                Strong("Not in the list?")
-                Say("Open Receive on the other device and type the address it shows.", size = 14.sp, color = c.dim)
-                Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Trouble("The device is not here?") {
+                Say("Both need DaddyFiles open, with Wi-Fi and Bluetooth on. On the same Wi-Fi you can also type the address that the other one shows.", size = 14.sp, color = c.dim)
+                Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Entry(address, { address = it }, "192.168.0.10", Modifier.weight(1f), KeyboardType.Uri, ::add)
                     Pill("Add", enabled = address.isNotBlank(), tall = 48.dp, onClick = ::add)
                 }
             }
         }
+        val step = Reach.step
+        val last = remember { arrayOfNulls<Reach.Step>(1) }
+        if (step != null) last[0] = step
+        // Right above the button that was pressed: what is happening, or why it did not work.
+        Coming(step != null) {
+            Row(Modifier.fillMaxWidth().background(c.soft).heightIn(min = 62.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                when (val s = last[0]) {
+                    is Reach.Going -> {
+                        CircularProgressIndicator(Modifier.size(24.dp), c.softInk, 3.dp)
+                        Column(Modifier.weight(1f)) {
+                            Strong("Connecting to ${s.name}", color = c.softInk, lines = 1)
+                            if (s.hint.isNotEmpty()) Say(s.hint, size = 14.sp, color = c.softInk)
+                        }
+                    }
+                    is Reach.Failed -> Say(s.why, Modifier.weight(1f), color = c.bad)
+                    null -> {}
+                }
+            }
+        }
         BottomBar {
             val to = devices.filter { it.key in picked }
-            Pill(if (to.size > 1) "Send to ${to.size} devices" else if (to.size == 1) "Send to ${to[0].name}" else "Choose a device", Modifier.weight(1f), true, to.isNotEmpty(), Icons.Send, 54.dp) { Model.send(to, onSent) }
+            if (step is Reach.Going) Pill("Cancel", Modifier.weight(1f), tall = 54.dp) { Reach.cancel() }
+            else Pill(if (to.size > 1) "Send to ${to.size} devices" else if (to.size == 1) "Send to ${to[0].name}" else "Choose a device", Modifier.weight(1f), true, to.isNotEmpty(), Icons.Send, 54.dp) { Model.send(to, onSent) }
         }
     }
 }

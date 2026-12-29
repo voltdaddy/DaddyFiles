@@ -1,6 +1,6 @@
 //! The core for the screens, whatever they are written in: questions and answers in JSON.
 
-use daddyfiles_core::{Config, DeviceId, Node, Peer, Pick, State, Target};
+use daddyfiles_core::{cable, Config, DeviceId, Node, Peer, Pick, State, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -36,6 +36,8 @@ enum Request {
     Direct { network: Option<String>, password: Option<String> },
     /// This device is in another network now.
     NetworkChanged,
+    /// This device came into one more network, or left it. The others are asked to answer; nothing is broken off.
+    LookAgain,
     /// A code for the camera of another phone, as rows of dark (`#`) and light places.
     Qr { text: String },
     /// Where received files go from now on.
@@ -51,6 +53,9 @@ struct To {
     name: String,
     address: String,
     id: Option<DeviceId>,
+    /// Over the USB cable, and by no other way.
+    #[serde(default)]
+    cable: bool,
 }
 
 /// A fault inside becomes an error for this one question, never the end of the app.
@@ -102,6 +107,7 @@ fn handle(request: Request) -> Result<Value, Box<dyn std::error::Error>> {
         Request::Start { .. } | Request::Downloads | Request::Weigh { .. } | Request::Qr { .. } => {}
         Request::Direct { network, password } => node.offer_direct(network.zip(password)),
         Request::NetworkChanged => node.network_changed(),
+        Request::LookAgain => node.look_again(),
         Request::Target { folder } => {
             std::fs::create_dir_all(&folder)?;
             node.set_target(folder);
@@ -112,10 +118,10 @@ fn handle(request: Request) -> Result<Value, Box<dyn std::error::Error>> {
             if transfers.iter().any(|t| !matches!(t.state, State::Done | State::Stopped { .. } | State::Asking)) {
                 stay_awake();
             }
-            return Ok(json!({ "id": node.id(), "name": node.name(), "target": node.target(), "addresses": addresses(node.port()), "found": node.found(), "offers": node.direct_offers().into_iter().map(|(id, o)| json!({ "id": id, "name": o.name, "network": o.network, "password": o.password })).collect::<Vec<_>>(), "peers": peers, "transfers": transfers }));
+            return Ok(json!({ "id": node.id(), "name": node.name(), "target": node.target(), "addresses": addresses(node.port()), "found": node.found(), "usb": usb(&node), "offers": node.direct_offers().into_iter().map(|(id, o)| json!({ "id": id, "name": o.name, "network": o.network, "password": o.password })).collect::<Vec<_>>(), "peers": peers, "transfers": transfers }));
         }
         Request::Send { picks, targets } => {
-            let targets = targets.into_iter().map(|t| Ok(Target { address: resolve(&t.address)?, name: t.name, id: t.id, scanned: false })).collect::<Result<Vec<_>, String>>()?;
+            let targets = targets.into_iter().map(|t| Ok(Target { address: resolve(&t.address)?, name: t.name, id: t.id, scanned: false, cable: t.cable })).collect::<Result<Vec<_>, String>>()?;
             let (started, left_out) = node.send(&picks, targets)?;
             return Ok(json!({ "keys": started.iter().map(|t| t.view().key).collect::<Vec<_>>(), "left_out": left_out }));
         }
@@ -156,10 +162,16 @@ fn resolve(address: &str) -> Result<SocketAddr, String> {
     all.ok().and_then(|mut a| a.find(SocketAddr::is_ipv4)).ok_or_else(|| format!("{address} is not an address"))
 }
 
+/// The USB cable: whether it is a network now, how fast Windows says it is, and who is at the other end.
+fn usb(node: &Node) -> Value {
+    let cables = cable::cables();
+    json!({ "on": !cables.is_empty(), "megabits": cables.iter().map(|c| c.megabits).max().unwrap_or(0), "found": node.cabled() })
+}
+
 fn addresses(port: u16) -> Vec<String> {
     // Nothing is sent by this. It only asks the system which way it would go.
     let main = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("192.0.2.1:9").and_then(|_| s.local_addr())).map(|a| a.ip()).ok();
-    let mut all: Vec<_> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().filter(|i| !i.is_loopback() && !i.is_link_local() && i.ip().is_ipv4() && !i.name.starts_with("vEthernet")).map(|i| i.ip()).collect();
+    let mut all: Vec<_> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().filter(|i| !i.is_loopback() && !i.is_link_local() && i.ip().is_ipv4() && !i.name.starts_with("vEthernet") && !cable::over(i.ip())).map(|i| i.ip()).collect();
     all.sort_by_key(|ip| Some(*ip) != main);
     let mut all: Vec<_> = all.iter().map(|ip| ip.to_string()).collect();
     if port != daddyfiles_core::node::PORT {

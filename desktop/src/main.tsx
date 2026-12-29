@@ -3,10 +3,10 @@ import "./style.css";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createEffect, createResource, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import {
-  accept, active, addAddress, addPicks, asking, clearPast, comparing, devices, ended, filesOf, joinDirect, leaveDirect, listed, note, now, openTarget, past, picked, run, say, set, setTheme, start, switchForNow, theme, toggle, type Device, type Transfer,
+  accept, active, addAddress, addPicks, answerCall, asking, cable, calling, clearPast, comparing, type Device, devices, ended, filesOf, follow, leaveDirect, listed, note, now, onCable, openTarget, past, pickCabled, picked, run, say, set, setCable, setTheme, start, step, theme, toggle, type Transfer,
 } from "./core";
 import { Animal } from "./animals";
 import { Icon, Round } from "./icons";
@@ -45,6 +45,7 @@ function App() {
       setLeaving(true);
     });
     await start();
+    follow();
     await document.fonts.ready;
     await win.show();
   });
@@ -95,48 +96,49 @@ function TitleBar() {
   );
 }
 
-/** The network that a phone makes itself: many times faster than a 2.4 GHz router. */
-function DirectLink() {
-  const [typing, setTyping] = createSignal(false);
-  const [network, setNetwork] = createSignal("DIRECT-DF-");
-  const [password, setPassword] = createSignal("");
-  const others = () => now.directs.filter((d) => !now.offers.some((o) => o.name === d.name));
+/** Only while this PC is in the network of a phone, or on its way there. */
+const DirectLink = () => (
+  <Show when={now.direct.is === "on" || (now.direct.is === "joining" && !step())}>
+    <section class="card direct rise" classList={{ lit: now.direct.is === "on" }}>
+      <Show when={now.direct.is === "on"} fallback={<><b>Connecting to {now.direct.name}</b><i class="going" /></>}>
+        <b>Directly connected to {now.direct.name}</b><p>Full speed{now.direct.megabits ? `, ${now.direct.megabits} Mbit/s` : ""}. Afterwards this PC goes back to its own Wi-Fi.</p>
+        <button class="white" onClick={leaveDirect}>Back to my Wi-Fi now</button>
+      </Show>
+    </section>
+  </Show>
+);
+
+/** For the rare case that the two do not find each other. Closed, because nobody should have to think about it. */
+function Trouble() {
+  const [open, setOpen] = createSignal(false);
+  const [address, setAddress] = createSignal("");
   return (
-    <section class="card direct" classList={{ lit: now.direct.is === "on" }}>
-      <b>Direct link, without a router</b>
-      <Switch fallback={
-        <>
-          <Show when={now.direct.is === "failed"}><p class="bad">{now.direct.why}</p></Show>
-          <For each={now.offers}>{(o) => <><p>{o.name} has its direct link on. This PC leaves its Wi-Fi meanwhile.</p><button class="strong rise" onClick={() => joinDirect({ name: o.name, network: o.network, password: o.password })}>Connect to {o.name}</button></>}</For>
-          <Show when={!now.offers.length}><p>Start the direct link on the phone, then connect here. Much faster than a 2.4 GHz router.</p></Show>
-          <For each={others()}>{(d) => <button class="soft" onClick={() => joinDirect({ ...d })}>Connect to {d.name}</button>}</For>
-          <Show when={typing()} fallback={<button class="link" onClick={() => setTyping(true)}>Type network and password</button>}>
-            <form class="rise" onSubmit={(e) => { e.preventDefault(); joinDirect({ name: network().trim(), network: network().trim(), password: password().trim() }); setTyping(false); }}>
-              <input aria-label="Network" spellcheck={false} value={network()} onInput={(e) => setNetwork(e.currentTarget.value)} />
-              <input aria-label="Password" placeholder="Password" spellcheck={false} value={password()} onInput={(e) => setPassword(e.currentTarget.value)} />
-              <button class="soft" disabled={network().trim().length < 10 || password().trim().length < 8}>Connect</button>
-            </form>
-          </Show>
-        </>
-      }>
-        <Match when={now.direct.is === "joining"}><p>Going into the network of {now.direct.name}</p><i class="going" /><button class="soft" onClick={leaveDirect}>Cancel</button></Match>
-        <Match when={now.direct.is === "on"}><p>Connected to {now.direct.name}{now.direct.megabits ? `, ${now.direct.megabits} Mbit/s` : ""}</p><button class="white" onClick={leaveDirect}>Back to my Wi-Fi</button></Match>
-      </Switch>
+    <section class="card trouble">
+      <button class="fold-head" aria-expanded={open()} onClick={() => setOpen(!open())}>The device is not here?<span classList={{ turned: open() }}><Icon of="more" size={18} width={2.2} /></span></button>
+      <div class="fold" classList={{ open: open() }}><div>
+        <p>Both need DaddyFiles open, with Wi-Fi and Bluetooth on. On the phone press Receive.</p>
+        <form onSubmit={(e) => { e.preventDefault(); addAddress(address()); setAddress(""); }}>
+          <label for="address">On the same network an address also works:</label>
+          <input id="address" autocomplete="off" spellcheck={false} placeholder="192.168.0.10" value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
+          <button class="soft" disabled={!address().trim()}>Add</button>
+        </form>
+        <Show when={now.addresses.length}><p>This PC is <b class="address">{now.addresses.join(" or ")}</b></p></Show>
+      </div></div>
     </section>
   );
 }
 
 function Side() {
-  const [address, setAddress] = createSignal("");
-  const about = (d: Device) => (active().some((t) => t.peer === d.id && d.id) ? "Connected now" : d.id === null ? "Typed address" : !d.near ? "Not seen now" : d.known ? "Nearby, confirmed before" : "Nearby, new");
-  const here = () => devices().filter((d) => d.near);
+  const about = (d: Device) => (active().some((t) => t.peer === d.id && d.id) ? "Connected now" : d.id === null ? "Typed address" : !d.near && !d.heard ? "Not here now" : d.known ? "Nearby, confirmed before" : "Nearby, new");
+  const here = () => devices().filter((d) => d.near || d.heard);
   // More than fit around the middle go into a list below.
-  const others = () => [...here().slice(7), ...devices().filter((d) => !d.near)];
+  const others = () => [...here().slice(7), ...devices().filter((d) => !d.near && !d.heard)];
   return (
+    <Show when={!cable()} fallback={<UsbSide />}>
     <aside>
-      <h2>Send to</h2>
+      <div class="row between head"><h2>Send to</h2><button class="soft" title="Send through a USB cable" onClick={() => setCable(true)}>USB</button></div>
       <Radar devices={here().slice(0, 7)} about={about} badge={(d, on) => <Icon of={on ? "check" : d.phone ? "phone" : "pc"} size={14} width={on ? 3.4 : 2.2} />} />
-      <Show when={!here().length}><div class="looking"><b>Looking for devices</b><p>Open DaddyFiles on the phone. Both must be on the same Wi-Fi.</p></div></Show>
+      <Show when={!here().length}><div class="looking"><b>Looking for devices</b><p>On the phone press Receive, or Send to choose this PC.</p></div></Show>
       <Show when={others().length}>
         <ul class="devices">
           <For each={others()}>{(d) => (
@@ -149,27 +151,47 @@ function Side() {
         </ul>
       </Show>
       <DirectLink />
-      <form class="card" onSubmit={(e) => { e.preventDefault(); addAddress(address()); setAddress(""); }}>
-        <label for="address"><b>Not in the list?</b></label>
-        <p>Open Receive on the phone and type its address here.</p>
-        <input id="address" autocomplete="off" spellcheck={false} placeholder="192.168.0.10" value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
-        <button class="soft" disabled={!address().trim()}>Add</button>
-      </form>
+      <Trouble />
+    </aside>
+    </Show>
+  );
+}
+
+/** Slower than this is a cable of the older kind, whatever is printed on the phone. */
+const oldCable = () => now.usb.megabits > 0 && now.usb.megabits < 1000;
+
+/** Only the phone at the other end of the cable. The files go this way because the user chose it, and by no other. */
+function UsbSide() {
+  const phone = onCable;
+  return (
+    <aside>
+      <div class="row head"><Round of="back" name="Back" onClick={() => setCable(false)} /><h2>Send via USB</h2></div>
+      <div class="wire" classList={{ live: !!phone() }}>
+        <div><Animal of={now.id} /><b>This PC</b></div>
+        <i><em /><em /><em /></i>
+        <div><Show when={phone()} keyed fallback={<><span class="disc"><Icon of="phone" size={30} /></span><b>Phone</b></>}>{(d) => <><Animal of={d.key} /><b>{d.name}</b></>}</Show></div>
+      </div>
+      <Show when={now.usb.devices.length > 1}>
+        <ul class="devices"><For each={now.usb.devices}>{(d) => <li><button aria-pressed={phone()?.key === d.key} onClick={() => pickCabled(d.key)}><Animal of={d.key} /><span><b>{d.name}</b></span><em><Icon of="check" size={18} width={3} /></em></button></li>}</For></ul>
+      </Show>
       <section class="card">
-        <b>This PC is {now.name}</b>
-        <p>{now.addresses.length ? "If the phone does not find it, type this address there:" : "Not connected to a network."}</p>
-        <For each={now.addresses}>{(a) => <strong class="address">{a}</strong>}</For>
+        <Switch>
+          <Match when={phone()}><b>USB connected</b><p>{oldCable() ? "This cable is USB 2. A USB 3 cable is several times faster, and Wi-Fi can be faster too." : "The files go through the cable."}</p><p>While tethering is on, this PC also uses the internet of the phone. Switch it off on the phone afterwards.</p></Match>
+          <Match when={now.usb.on}><b>Looking for the phone</b><p>Open DaddyFiles on the phone.</p></Match>
+          <Match when={true}><b>Connect the phone with a USB cable</b><p>Then on the phone: open DaddyFiles, press Receive, then USB at the top. It shows how to turn on USB tethering.</p></Match>
+        </Switch>
       </section>
     </aside>
   );
 }
 
 function Work() {
-  const busy = () => asking().length + comparing().length + listed().length > 0;
+  const busy = () => asking().length + comparing().length + listed().length > 0 || !!calling();
   return (
     <div class="column">
       <Show when={busy()}>
         <div class="flow">
+          <Caller />
           <For each={asking()}>{(t) => <Request t={t} />}</For>
           <For each={comparing()}>{(t) => <Question t={t} />}</For>
           <Show when={active().some((t) => t.state.is !== "compare")}><Together /></Show>
@@ -209,33 +231,24 @@ const Question = (p: { t: Transfer }) => (
   </section>
 );
 
-/** Below this the router is most likely what holds the files up. */
-const SLOW = 40e6;
+/** Which way the files take. The change to the faster one happens by itself, so this only tells. */
+const Faster = () => (
+  <Switch>
+    <Match when={active().length && active().every((t) => t.cable)}><p class="faster"><span class="grow"><b>Through the USB cable.</b>{oldCable() ? " This one is USB 2. A USB 3 cable is several times faster." : ""}</span></p></Match>
+    <Match when={now.direct.is === "on"}><p class="faster"><span class="grow"><b>Direct link, full speed.</b> Afterwards this PC goes back to its own Wi-Fi.</span></p></Match>
+    <Match when={now.direct.is === "joining"}><div class="faster"><span class="grow"><b>Changing to the direct link.</b> The files go on by themselves.</span><i class="going" /></div></Match>
+  </Switch>
+);
 
-/** Tells that there is a faster way, when there is one and it is worth it, and what to press. */
-function Faster() {
-  const [worth, setWorth] = createSignal(false);
-  const phone = () => now.devices.find((d) => d.phone && active().some((t) => t.peer === d.id));
-  const offer = () => now.offers.find((o) => active().some((t) => t.peer === o.id));
-  onMount(() => {
-    let slow = 0;
-    // Three seconds in a row, and more than ten to go. What was said once stays, so it does not flicker.
-    const look = setInterval(() => {
-      const speed = active().reduce((n, t) => n + t.speed, 0), left = active().reduce((n, t) => n + t.total - t.done, 0);
-      slow = speed > 0 && speed < SLOW && left / speed > 10 ? slow + 1 : 0;
-      if (slow >= 6) setWorth(true);
-    }, 500);
-    onCleanup(() => clearInterval(look));
-  });
-  return (
-    <Switch>
-      <Match when={now.direct.is === "on"}><p class="faster"><span class="grow"><b>On the direct link: the fast way.</b> Afterwards this PC goes back to its own Wi-Fi.</span></p></Match>
-      <Match when={now.direct.is === "joining"}><div class="faster"><span class="grow"><b>Switching to the direct link.</b> The files go on by themselves.</span><i class="going" /></div></Match>
-      <Match when={offer()}>{(o) => <div class="faster rise"><span class="grow"><b>{o().name} is ready for the fast way.</b> {now.direct.is === "failed" ? now.direct.why : "This PC leaves its Wi-Fi until the files are over."}</span><button class="strong" onClick={() => switchForNow({ ...o() })}>Switch now</button></div>}</Match>
-      <Match when={worth() && phone()}>{(p) => <div class="faster rise"><span class="grow"><b>This can go faster.</b> The Wi-Fi of the router is the limit here. On {p().name}, press <b>Go faster</b>.</span></div>}</Match>
-    </Switch>
-  );
-}
+/** A phone that is in no common network wants to send something here. */
+const Caller = () => (
+  <Show when={calling()} keyed>{(d) => (
+    <section class="request rise">
+      <div class="row"><div class="grow"><h3>{d.name} wants to connect to this PC</h3><p>This PC leaves its Wi-Fi until the files are over. Nothing is saved before you accept it.</p></div>
+        <button class="line" onClick={() => answerCall(d, false)}>No</button><button class="white" onClick={() => answerCall(d, true)}>Connect</button></div>
+    </section>
+  )}</Show>
+);
 
 /** Everything that moves, as one number and one line. */
 function Together() {

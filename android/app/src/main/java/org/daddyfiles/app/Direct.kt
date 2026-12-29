@@ -3,6 +3,7 @@ package org.daddyfiles.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiSsid
@@ -23,6 +24,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
 import java.security.SecureRandom
 import kotlin.coroutines.resume
 
@@ -52,17 +56,29 @@ object Direct {
     private var running: Job? = null
     private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
 
-    fun permission(): String = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+    val permissions: List<String> = listOf(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /** A new one each time the app starts, because everybody near can read it. */
+    private val password = letters(10).lowercase()
+
+    /** The network of another phone that this one is in now. */
+    var into by mutableStateOf<String?>(null)
+        private set
+    var joining by mutableStateOf(false)
+        private set
 
     /**
-     * `sending`: this phone is about to send.
+     * `sending`: this phone sends to a PC that already knows it. `targets`: whom the network is meant for.
      *
      * A hotspot gets a new name from some phones every time. So it is used only when a known device is near that can
      * be told the name. A Wi-Fi Direct group keeps its name, and a PC finds it again without anybody typing.
      */
-    fun start(context: Context, sending: Boolean, forNow: Boolean = false) {
-        if (state is Starting || state is On) return
-        if (forNow) endAfterwards()
+    fun start(context: Context, sending: Boolean, forNow: Boolean = false, targets: List<String> = emptyList()) {
+        meant = targets
+        // It is there already. Others may be meant now.
+        on?.let { return tellNear(context.applicationContext, it) }
+        if (state is Starting) return
+        if (forNow) endWhenIdle(5)
         state = Starting
         val app = context.applicationContext
         running = scope.launch {
@@ -71,11 +87,10 @@ object Direct {
             // The same every time, so that a PC that was here once finds its way back by itself.
             val kept = app.getSharedPreferences("direct", Context.MODE_PRIVATE)
             val network = kept.getString("network", null) ?: "DIRECT-DF-" + letters(4)
-            val password = kept.getString("password", null) ?: letters(10).lowercase()
-            kept.edit().putString("network", network).putString("password", password).apply()
-            if (sending && Model.devices.any { it.near && it.known } && Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 && ownHotspot(app, wifi, network, password)) return@launch
+            kept.edit().putString("network", network).remove("password").apply()
+            if (sending && (meant.isNotEmpty() || Model.devices.any { it.near && it.known }) && Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 && ownHotspot(app, wifi, network, password)) return@launch
 
-            val m = manager ?: app.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return@launch fail("This phone cannot make a direct link.")
+            val m = manager ?: app.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return@launch fail("This phone cannot connect directly.")
             manager = m
             val ch = channel ?: m.initialize(app, Looper.getMainLooper()) { channel = null } ?: return@launch fail("Wi-Fi Direct does not answer. Turn Wi-Fi off and on.")
             channel = ch
@@ -89,7 +104,9 @@ object Direct {
             }
             // Slower, but better than nothing: some countries and phones do not allow 5 GHz here.
             if (error != null) error = act { m.createGroup(ch, config(WifiP2pConfig.GROUP_OWNER_BAND_AUTO), it) }
-            if (error != null) return@launch fail(if (error == WifiP2pManager.P2P_UNSUPPORTED) "This phone cannot make a direct link." else "Android could not make the direct link. Turn Wi-Fi off and on, then try again.")
+            blocked = error != null && phoneHotspot()
+            if (blocked) return@launch fail("Mobile Hotspot is on, and this phone can make only one network at a time. Turn it off, then it goes on by itself.")
+            if (error != null) return@launch fail(if (error == WifiP2pManager.P2P_UNSUPPORTED) "This phone cannot connect directly." else "Android could not make a connection. Turn Wi-Fi off and on, then try again.")
             var missed = 0
             while (missed < 8) {
                 val group = withTimeoutOrNull(2000) { suspendCancellableCoroutine { c -> m.requestGroupInfo(ch) { g: WifiP2pGroup? -> if (c.isActive) c.resume(g) } } }
@@ -97,7 +114,7 @@ object Direct {
                     missed = 0
                     val first = on == null
                     state = On(network, password, group.frequency, group.clientList.size)
-                    if (first) announce(app, network, password)
+                    if (first) announce(app)
                 } else {
                     missed++
                 }
@@ -107,24 +124,102 @@ object Direct {
         }
     }
 
-    /** Made only for the files that are on their way: it ends by itself when they are over. */
-    private fun endAfterwards() = scope.launch {
+    private var ending: Job? = null
+
+    /** It ends by itself when nothing has needed it for `times` five seconds. */
+    fun endWhenIdle(times: Int) {
+        ending?.cancel()
+        ending = scope.launch { waitForTheEnd(times) }
+    }
+
+    private suspend fun waitForTheEnd(times: Int) {
         var idle = 0
         var alone = 0
         // Two radios' worth of work slows the router's Wi-Fi, so a link that nobody joins does not stay.
-        while (idle < 5 && alone < 24) {
+        while (idle < times && alone < 14) {
             delay(5000)
-            if (state is Off || state is Failed) return@launch
-            idle = if (Model.active.isEmpty()) idle + 1 else 0
-            alone = if (on?.joined == 0) alone + 1 else 0
+            if (state is Off || state is Failed) return
+            val needed = Reach.open && Model.visible
+            idle = if (!needed && Model.active.isEmpty() && Reach.step == null) idle + 1 else 0
+            alone = if (!needed && on?.joined == 0) alone + 1 else 0
         }
+        if (Reach.open && Model.visible) return
         stop()
     }
 
-    private fun announce(context: Context, network: String, password: String) {
+    private var meant: List<String> = emptyList()
+
+    private fun announce(context: Context) {
+        val s = on ?: return
         TransferService.start(context)
-        // Known devices nearby are told how to get in. Nobody else is.
-        Model.tell("direct", "network" to network, "password" to password)
+        // Known devices in the same network are told over their encrypted line, everybody near over Bluetooth.
+        Model.tell("direct", "network" to s.network, "password" to s.password)
+        tellNear(context, s)
+    }
+
+    private fun tellNear(context: Context, s: On) = Near.open(context, Model.id, Door(s.network, s.password, s.megahertz), meant)
+
+    // ---- Into the network of another phone ------------------------------------------------
+
+    /** Android lets an app into a network whose name and password it knows without asking anybody. */
+    suspend fun join(context: Context, door: Door): Boolean {
+        if (into == door.network) return true
+        if (joining) return false
+        joining = true
+        try {
+            if (state !is Off) {
+                stop()
+                delay(700)
+            }
+            state = Off
+            val m = manager ?: context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return false
+            manager = m
+            val ch = channel ?: m.initialize(context.applicationContext, Looper.getMainLooper()) { channel = null } ?: return false
+            channel = ch
+            act { m.removeGroup(ch, it) }
+            // First on the channel that it named, then wherever it may be.
+            for (mhz in listOf(door.megahertz, 0).distinct()) {
+                val config = runCatching { WifiP2pConfig.Builder().setNetworkName(door.network).setPassphrase(door.password).enablePersistentMode(false).apply { if (mhz > 0) setGroupOperatingFrequency(mhz) }.build() }.getOrNull() ?: continue
+                val error = act { m.connect(ch, config, it) }
+                val ok = error == null && withTimeoutOrNull(if (mhz > 0) 9_000 else 16_000) {
+                    while (true) {
+                        val info = withTimeoutOrNull(1500) { suspendCancellableCoroutine { c -> m.requestConnectionInfo(ch) { i -> if (c.isActive) c.resume(i) } } }
+                        if (info != null && info.groupFormed && !info.isGroupOwner) break
+                        delay(200)
+                    }
+                    true
+                } == true
+                Log.i("DaddyFiles", "into ${door.network} at $mhz: ${if (ok) "in" else "no, $error"}")
+                if (ok) {
+                    into = door.network
+                    TransferService.start(context.applicationContext)
+                    // So that both sides hear each other at once in the new network.
+                    Model.tell("look_again")
+                    stay(m, ch)
+                    return true
+                }
+                act { m.cancelConnect(ch, it) }
+                act { m.removeGroup(ch, it) }
+            }
+            return false
+        } finally {
+            joining = false
+        }
+    }
+
+    /** In it for as long as there is something to do, and out again when the other has gone. */
+    private fun stay(m: WifiP2pManager, ch: WifiP2pManager.Channel) = scope.launch {
+        var idle = 0
+        var gone = 0
+        while (idle < 8 && gone < 3) {
+            delay(2500)
+            idle = if (Model.active.isEmpty() && Reach.step == null) idle + 1 else 0
+            val info = withTimeoutOrNull(1500) { suspendCancellableCoroutine { c -> m.requestConnectionInfo(ch) { i -> if (c.isActive) c.resume(i) } } }
+            gone = if (info?.groupFormed == true) 0 else gone + 1
+        }
+        act { m.removeGroup(ch, it) }
+        into = null
+        Model.tell("look_again")
     }
 
     /** `false` when Android does not want to; then there is still the older way. */
@@ -150,18 +245,24 @@ object Direct {
                 }
             }
         }.onFailure { Log.i("DaddyFiles", "own hotspot: $it") }.getOrNull() ?: return false
+        // Android may have given it another name after all, and not every name can be told over Bluetooth.
+        if (meant.isNotEmpty() && got.softApConfiguration.let { !Near.tellable(it.wifiSsid?.bytes?.toString(Charsets.UTF_8).orEmpty(), it.passphrase.orEmpty()) }) {
+            Log.w("DaddyFiles", "the hotspot cannot be told over Bluetooth, password of ${got.softApConfiguration.passphrase?.length} letters")
+            got.close()
+            return false
+        }
         hotspot = got
         // Android may have given it another name after all.
         val given = got.softApConfiguration
         val name = given.wifiSsid?.bytes?.toString(Charsets.UTF_8) ?: network
         state = On(name, given.passphrase ?: password, 5000, 0)
-        announce(app, name, given.passphrase ?: password)
+        announce(app)
         return true
     }
 
     /** A network that was left on when the app was ended by force. */
     fun tidy(context: Context) {
-        if (state != Off || !granted(context, permission())) return
+        if (state != Off || !permissions.all { granted(context, it) }) return
         val network = context.getSharedPreferences("direct", Context.MODE_PRIVATE).getString("network", null) ?: return
         val m = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return
         val ch = m.initialize(context, Looper.getMainLooper(), null) ?: return
@@ -172,6 +273,7 @@ object Direct {
 
     fun stop() {
         running?.cancel()
+        manager?.let { _ -> Model.shut() }
         hotspot?.let { h ->
             hotspot = null
             Model.tell("direct")
@@ -195,7 +297,28 @@ object Direct {
 
     private fun fail(why: String) {
         if (on != null) Model.tell("direct")
+        Model.shut()
         state = Failed(why)
+    }
+
+    /** The hotspot in the settings of the phone was in the way. */
+    private var blocked = false
+
+    /** It is off now, so this can be tried again. */
+    fun freed(): Boolean = (state is Failed && blocked && !phoneHotspot()).also { if (it) state = Off }
+
+    /** Android does not tell apps whether it is on, but its network can be seen. */
+    private fun phoneHotspot() = hotspot == null && runCatching {
+        NetworkInterface.getNetworkInterfaces().asSequence().any { n -> Regex("(swlan|softap|ap|wlan[1-9]|ap_br_).*").matches(n.name) && n.isUp && n.inetAddresses.asSequence().any { it is Inet4Address } }
+    }.getOrDefault(false)
+
+    /** Whether this address is in the hotspot that this phone makes, and not in the Wi-Fi that it is in itself. */
+    fun inHotspot(context: Context, address: String): Boolean {
+        if (hotspot == null) return false
+        val ip = runCatching { InetAddress.getByName(address.substringBeforeLast(':')) }.getOrNull() ?: return false
+        val m = context.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        return m.allNetworks.none { n -> m.getLinkProperties(n)?.let { l -> l.interfaceName?.startsWith("wlan") == true && l.routes.any { !it.isDefaultRoute && it.matches(ip) } } == true }
     }
 
     /** `null` when it worked, else the reason that Android gives. */

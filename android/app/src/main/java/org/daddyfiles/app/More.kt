@@ -34,7 +34,7 @@ fun History(onMenu: () -> Unit) = Column(Modifier.fillMaxSize().background(c.bod
         Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Say("What you send and receive is listed here.", color = c.dim, align = TextAlign.Center) }
         return@Column
     }
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.weight(1f).aboveButtons(), contentPadding = PaddingValues(14.dp, 14.dp, 14.dp, 14.dp + lineRoom()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(Model.history) { h ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).heightIn(min = 72.dp).padding(16.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Disc(if (h.sending) Icons.Up else Icons.Down, 42.dp)
@@ -55,7 +55,7 @@ fun Settings(onMenu: () -> Unit) {
     var name by remember(Model.name) { mutableStateOf(Model.name) }
     Column(Modifier.fillMaxSize().background(c.body)) {
         TopBar("Settings", Icons.Menu, "Menu", onMenu)
-        Page {
+        Page(last = true) {
             Card(pad = 16.dp, gap = 8.dp) {
                 Strong("Name of this device")
                 Hint("Others see it when they look for you")

@@ -17,6 +17,8 @@
     <!-- How near other devices are, for the radar. Never used for the location. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Only for the question whether Bluetooth may be switched on. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Going on with the screen off. -->

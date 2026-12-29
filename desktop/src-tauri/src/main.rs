@@ -86,10 +86,12 @@ impl Direct {
     }
 }
 
+/// Answers how it ended. The window hears it from `watch` as well, but a moment too late to decide anything by it.
 #[tauri::command(async)]
-fn direct_join(direct: tauri::State<Direct>, notes: tauri::State<Notes>, name: String, network: String, password: String) {
+fn direct_join(direct: tauri::State<Direct>, name: String, network: String, password: String) -> Value {
+    let view = || direct.view.lock().unwrap().clone();
     if direct.joined.lock().unwrap().is_some() || direct.busy.swap(true, SeqCst) {
-        return;
+        return view();
     }
     direct.stop.store(false, SeqCst);
     direct.show(json!({ "is": "joining", "name": name, "network": network }));
@@ -105,23 +107,12 @@ fn direct_join(direct: tauri::State<Direct>, notes: tauri::State<Notes>, name: S
             direct.show(json!({ "is": "on", "name": name, "network": network, "megabits": megabits }));
             *direct.joined.lock().unwrap() = Some(j);
             let _ = api::ask(json!({ "do": "network_changed" }));
-            // This kind keeps its name and password, so the next time is one click. A hotspot is a new one every time.
-            if !network.starts_with("DIRECT-") {
-                direct.busy.store(false, SeqCst);
-                return;
-            }
-            let mut settings = notes.settings.lock().unwrap();
-            let mut known: Vec<Value> = settings.get("directs").and_then(|d| d.as_array().cloned()).unwrap_or_default();
-            known.retain(|k| k["network"] != json!(network) && k["name"] != json!(name));
-            known.insert(0, json!({ "name": name, "network": network, "password": password }));
-            known.truncate(10);
-            settings.insert("directs".into(), json!(known));
-            notes.write("settings.json", &*settings);
         }
         Err(_) if direct.stop.load(SeqCst) => direct.show(json!({ "is": "off" })),
         Err(why) => direct.show(json!({ "is": "failed", "why": why })),
     }
     direct.busy.store(false, SeqCst);
+    view()
 }
 
 #[tauri::command(async)]
@@ -235,11 +226,14 @@ fn start_core(notes: &Notes) -> Result<(), String> {
 /// Tells the window what changed, and only when something changed.
 fn watch(app: AppHandle) {
     let mut last = Value::Null;
+    // Small files begin and end between two looks, so it counts only whether a transfer is in the history already.
+    let mut noted = std::collections::HashSet::new();
     let (mut looked, mut lost) = (Instant::now(), 0);
     let mut tried: Option<Instant> = None;
     let heard = near::Heard::default();
     let mut ear = None;
-    let _call = api::ask(json!({ "do": "state" })).ok().and_then(|s| near::call(s["id"].as_str()?));
+    let mut said = (String::new(), None);
+    let mut called: Option<Instant> = None;
     loop {
         let mut state = api::ask(json!({ "do": "state" })).unwrap_or_else(|e| json!({ "failure": e }));
         let direct = app.state::<Direct>();
@@ -257,14 +251,19 @@ fn watch(app: AppHandle) {
                 None => lost = 0,
             }
         }
-        state["distances"] = heard.distances();
+        let (id, name) = (state["id"].as_str().unwrap_or_default().to_string(), state["name"].as_str().unwrap_or_default().to_string());
+        // Said again with every new name, and when Bluetooth was off at first.
+        if !id.is_empty() && (said.0 != name || said.1.is_none()) && called.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            called = Some(Instant::now());
+            said = (name.clone(), near::call(&id, &name));
+        }
+        state["near"] = heard.list(&id, Instant::now());
         state["direct"] = direct.view.lock().unwrap().clone();
-        state["directs"] = app.state::<Notes>().settings.lock().unwrap().get("directs").cloned().unwrap_or(json!([]));
         let transfers = |s: &Value| s["transfers"].as_array().cloned().unwrap_or_default();
         let before = transfers(&last);
         let now = transfers(&state);
         let at = |t: &Value| t["state"]["is"].as_str().unwrap_or_default().to_string();
-        let done: Vec<Value> = now.iter().filter(|t| at(t) == "done" && before.iter().any(|b| b["key"] == t["key"] && at(b) != "done")).map(entry).collect();
+        let done: Vec<Value> = now.iter().filter(|t| at(t) == "done" && noted.insert(t["key"].to_string())).map(entry).collect();
         if !done.is_empty() {
             app.state::<Notes>().remember(done);
             let _ = app.emit("history", ());

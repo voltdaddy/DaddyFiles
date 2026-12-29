@@ -231,7 +231,7 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
             },
         ) { Categories(category, ::open) }
         RunningStrip(onTransfers)
-        Tools(category.one, category.many, category.timed, category != Category.Contacts, view, { Model.setView(category, it) }, if (allowed && sheets[spot.place] == null) -1 else shown.size, searching, word, { word = it }, { searching = it; if (!it) word = "" }) {
+        Tools(category.one, category.many, category.timed, category != Category.Contacts, category == Category.Apps, view, { Model.setView(category, it) }, if (allowed && sheets[spot.place] == null) -1 else shown.size, searching, word, { word = it }, { searching = it; if (!it) word = "" }) {
             val all by remember(shown) { derivedStateOf { shown.isNotEmpty() && shown.all { it.id in Model.chosen } } }
             Row(
                 Modifier.clip(CircleShape).clickable(role = Role.Checkbox) { if (all) shown.forEach { Model.chosen.remove(it.id) } else Model.choose(shown.filter { it.id !in Model.chosen }) }
@@ -314,7 +314,7 @@ private class SystemApps(val count: Int, val open: Boolean, val loading: Boolean
 
 fun ViewOptions.order(): Comparator<Item> {
     val order: Comparator<Item> = when (by) {
-        SortBy.Name -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        SortBy.Default, SortBy.Name -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
         SortBy.Duration -> compareBy { it.seconds }
         SortBy.Size -> compareBy { it.size }
         SortBy.Date -> compareBy { it.modified }
@@ -380,7 +380,7 @@ private fun Categories(at: Category, onPick: (Category) -> Unit) {
 /** Search, sort and view, and at the end what else a list needs. */
 @Composable
 fun Tools(
-    one: String, many: String, timed: Boolean, sized: Boolean, view: ViewOptions, onView: (ViewOptions) -> Unit, count: Int,
+    one: String, many: String, timed: Boolean, sized: Boolean, plain: Boolean, view: ViewOptions, onView: (ViewOptions) -> Unit, count: Int,
     searching: Boolean, word: String, onWord: (String) -> Unit, onSearch: (Boolean) -> Unit, end: @Composable () -> Unit = {},
 ) = Column(Modifier.background(c.card)) {
     Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +397,7 @@ fun Tools(
         }
         RoundButton(Icons.Search, "Search") { onSearch(true) }
         Say(if (count < 0) "Loading" else plural(count, one, many), Modifier.weight(1f), 14.sp, c.dim, lines = 1)
-        SortMenu(timed, sized, view, onView)
+        SortMenu(timed, sized, plain, view, onView)
         ViewMenu(view, onView)
         end()
     }
@@ -405,17 +405,18 @@ fun Tools(
 }
 
 @Composable
-private fun SortMenu(timed: Boolean, sized: Boolean, view: ViewOptions, onView: (ViewOptions) -> Unit) = Box {
+private fun SortMenu(timed: Boolean, sized: Boolean, plain: Boolean, view: ViewOptions, onView: (ViewOptions) -> Unit) = Box {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.clip(CircleShape).background(if (open) c.soft else Color.Transparent).clickable(role = Role.DropdownList) { open = true }.semantics { contentDescription = "Sort by ${view.by}" }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
     ) {
-        Sign(if (view.down) Icons.Down else Icons.Up, 19.dp, c.green)
+        Sign(if (view.by == SortBy.Default) Icons.List else if (view.down) Icons.Down else Icons.Up, 19.dp, c.green)
         Strong(view.by.name, size = 14.sp)
     }
     DropdownMenu(open, { open = false }, shape = RoundedCornerShape(18.dp), containerColor = c.card) {
         for (by in SortBy.entries) {
+            if (by == SortBy.Default && !plain) continue
             val on = by == view.by
             val off = (by == SortBy.Duration && !timed) || (by == SortBy.Size && !sized)
             val down = if (on) view.down else by != SortBy.Name
@@ -423,6 +424,7 @@ private fun SortMenu(timed: Boolean, sized: Boolean, view: ViewOptions, onView: 
                 off && by == SortBy.Duration -> "Only for videos and music"
                 off -> "Not for contacts"
                 else -> when (by) {
+                    SortBy.Default -> "Names and sizes"
                     SortBy.Name -> if (down) "Z to A" else "A to Z"
                     SortBy.Duration -> if (down) "Longest first" else "Shortest first"
                     SortBy.Size -> if (down) "Largest first" else "Smallest first"
@@ -431,7 +433,7 @@ private fun SortMenu(timed: Boolean, sized: Boolean, view: ViewOptions, onView: 
             }
             Row(
                 Modifier.padding(horizontal = 8.dp).width(220.dp).clip(RoundedCornerShape(12.dp)).background(if (on) c.soft else Color.Transparent)
-                    .clickable(!off, role = Role.RadioButton) { onView(view.copy(by = by, down = if (on) !view.down else by != SortBy.Name)) }.semantics { selected = on }.heightIn(min = 52.dp).padding(horizontal = 12.dp),
+                    .clickable(!off, role = Role.RadioButton) { onView(if (by == SortBy.Default) view.copy(by = by, down = false, mode = Mode.List) else view.copy(by = by, down = if (on) !view.down else by != SortBy.Name)) }.semantics { selected = on }.heightIn(min = 52.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ink = (if (on) c.softInk else c.text).copy(alpha = if (off) 0.45f else 1f)
@@ -439,7 +441,7 @@ private fun SortMenu(timed: Boolean, sized: Boolean, view: ViewOptions, onView: 
                     Strong(by.name, color = ink)
                     Say(note, size = 13.sp, color = ink)
                 }
-                if (on) Sign(if (view.down) Icons.Down else Icons.Up, 20.dp, ink)
+                if (on) Sign(if (by == SortBy.Default) Icons.Check else if (view.down) Icons.Down else Icons.Up, 20.dp, ink)
             }
         }
     }
@@ -530,6 +532,7 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
     val grid = view.mode == Mode.Grid
     val gap = if (!grid) 0.dp else if (view.columns > 4) 5.dp else if (category == Category.Photos) 6.dp else 10.dp
     val toggle = Model::toggle
+    val plain = view.by == SortBy.Default
     fun touch(i: Item) = if (i.folder) onFolder(i.path) else if (choosing) toggle(i) else onLook(i)
     val state = rememberSaveable(category, view.by, view.down, saver = LazyGridState.Saver) { LazyGridState() }
     LazyVerticalGrid(
@@ -547,8 +550,8 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
                 Mode.List -> Row(row.heightIn(min = 66.dp).padding(start = 12.dp, end = if (choosing) 0.dp else 12.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
                     Thumbnail(i, Modifier.size(48.dp), if (i.category == Category.Contacts) 24.dp else 13.dp, 21)
                     Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
-                        Strong(i.name, lines = 1)
-                        Hint(listOfNotNull(clock(i.seconds).takeIf { i.seconds > 0 }, size(i.size).takeIf { i.size > 0 }, i.note.ifEmpty { null }, dayName(i.modified).takeIf { i.modified > 0 && i.category != Category.Contacts }).joinToString(" · "), lines = 1)
+                        Strong(if (plain) brief(i.name) else i.name, lines = 1)
+                        Hint(if (plain) size(i.size) else listOfNotNull(clock(i.seconds).takeIf { i.seconds > 0 }, size(i.size).takeIf { i.size > 0 }, i.note.ifEmpty { null }, dayName(i.modified).takeIf { i.modified > 0 && i.category != Category.Contacts }).joinToString(" · "), lines = 1)
                     }
                     if (choosing) Mark(on, 24.dp, 12.dp) { toggle(i) }
                 }
@@ -556,7 +559,7 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
                     Row(row.heightIn(min = 44.dp).padding(start = if (choosing) 0.dp else 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         if (choosing) Mark(on, 18.dp, 5.dp) { toggle(i) }
                         if (i.folder) Sign(Icons.Folder, 18.dp, c.green)
-                        Say(i.name, Modifier.weight(1f), 14.sp, weight = FontWeight.Medium, lines = 1)
+                        Say(if (plain) brief(i.name) else i.name, Modifier.weight(1f), 14.sp, weight = FontWeight.Medium, lines = 1)
                         if (category.timed) Column1(clock(i.seconds), 44.dp)
                         if (category != Category.Contacts) Column1(if (i.folder) i.note else size(i.size), 66.dp)
                         if (category != Category.Contacts) Column1(dayShort(i.modified), 58.dp)
@@ -586,6 +589,9 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
         }
     }
 }
+
+/** At most 16 letters of a name. */
+private fun brief(name: String) = if (name.length > 16) name.take(16).trimEnd() + "..." else name
 
 /** The day, and while choosing a box at its right end for everything of that day. As tall without the box, so nothing jumps. */
 @Composable

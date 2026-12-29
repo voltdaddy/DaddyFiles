@@ -63,6 +63,8 @@ pub struct Store {
     /// Whether this storage can give one file two names.
     links: AtomicBool,
     naming: Mutex<()>,
+    /// Files that got another name than planned, because theirs was taken.
+    renamed: Mutex<Vec<(u32, PathBuf)>>,
 }
 
 fn key(peer: &DeviceId, id: &TransferId) -> String {
@@ -157,7 +159,7 @@ impl Store {
         File::create(work.join("journal.new"))?;
         let journal = OpenOptions::new().append(true).open(work.join("journal.new"))?;
         let receipt = target.join(HIDDEN).join("receipts").join(key(peer, id));
-        let store = Store { target: target.into(), work, receipt, files, names, slots, journal: Mutex::new(journal), done: AtomicU64::new(0), open: AtomicU64::new(0), links: AtomicBool::new(true), naming: Mutex::new(()) };
+        let store = Store { target: target.into(), work, receipt, files, names, slots, journal: Mutex::new(journal), done: AtomicU64::new(0), open: AtomicU64::new(0), links: AtomicBool::new(true), naming: Mutex::new(()), renamed: Mutex::default() };
         if let Some(old) = old {
             store.recover(&old, entries)?;
         }
@@ -211,6 +213,7 @@ impl Store {
                 }
                 (slot.end, slot.left) = (End::Finished, 0);
                 self.done.fetch_add(size, Relaxed);
+                self.named(file, &name);
                 self.write_down(&Entry::Naming { file, name })?;
             } else if size > 0 && self.part(file).exists() && fs::metadata(&there).is_ok_and(|m| m.is_file() && m.len() == 0) {
                 // Our own empty place holder, from a crash just before the last step.
@@ -356,14 +359,31 @@ impl Store {
         }
         drop(handle);
         match self.give_name(file, &part) {
-            Ok(()) => slot.end = End::Finished,
+            Ok(name) => {
+                self.named(file, &name);
+                slot.end = End::Finished;
+            }
             Err(Error::Io(e)) if !out_of_space(&e) => slot.end = End::Failed(format!("cannot be saved: {e}")),
             Err(e) => return Err(e),
         }
         Ok(())
     }
 
-    fn give_name(&self, file: u32, part: &Path) -> Result<()> {
+    fn named(&self, file: u32, name: &Path) {
+        if name != self.names[file as usize] {
+            self.renamed.lock().unwrap().push((file, name.into()));
+        }
+    }
+
+    /// Files that are not called here what the sender calls them: the number, and the name inside the target folder.
+    pub fn other_names(&self) -> Vec<(u32, String)> {
+        let renamed: std::collections::HashMap<u32, PathBuf> = self.renamed.lock().unwrap().iter().cloned().collect();
+        let name = |i: usize| renamed.get(&(i as u32)).unwrap_or(&self.names[i]);
+        (0..self.files.len()).filter(|&i| name(i) != Path::new(&self.files[i].path)).map(|i| (i as u32, name(i).to_string_lossy().replace('\\', "/"))).collect()
+    }
+
+    /// Gives back the name that it got.
+    fn give_name(&self, file: u32, part: &Path) -> Result<PathBuf> {
         let wanted = &self.names[file as usize];
         if let Some(folder) = self.target.join(wanted).parent() {
             fs::create_dir_all(folder)?;
@@ -381,7 +401,10 @@ impl Store {
                 }
                 self.write_down(&Entry::Naming { file, name: name.clone() })?;
                 match fs::hard_link(part, &to) {
-                    Ok(()) => return Ok(fs::remove_file(part)?),
+                    Ok(()) => {
+                        fs::remove_file(part)?;
+                        return Ok(name);
+                    }
                     Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                     Err(_) => self.links.store(false, Relaxed),
                 }
@@ -394,7 +417,7 @@ impl Store {
                 Err(e) => return Err(e.into()),
             }
             self.write_down(&Entry::Naming { file, name: name.clone() })?;
-            return fs::rename(part, &to).map_err(|e| {
+            return fs::rename(part, &to).map(|()| name).map_err(|e| {
                 let _ = fs::remove_file(&to);
                 e.into()
             });
@@ -559,6 +582,19 @@ mod tests {
         assert_eq!(s.have(), (vec![], vec![]));
         put(&s, 0, &new, 0..3);
         assert_eq!(fs::read(dir.path().join("a")).unwrap(), new);
+    }
+
+    #[test]
+    fn says_what_a_file_is_called_here() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("sub/a.bin"), b"the user's own").unwrap();
+        let all = vec![7; 10];
+        let s = Store::open(dir.path(), &ME, &ID, vec![meta("sub/a.bin", 10), meta("b.bin", 10)]).unwrap();
+        put(&s, 0, &all, [0]);
+        put(&s, 1, &all, [0]);
+        assert_eq!(s.other_names(), [(0, "sub/a (1).bin".to_string())]);
+        assert_eq!(fs::read(dir.path().join("sub/a (1).bin")).unwrap(), all);
     }
 
     #[test]

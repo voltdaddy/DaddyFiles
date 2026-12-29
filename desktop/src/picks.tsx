@@ -1,7 +1,7 @@
 // What will be sent: a bar to search and arrange it, the files as pictures, and a closer look at each of them.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { clearPicks, dropPick, openFile, type Pick, picks, picksView, send, setPicksView, showFile, type Sort, targets } from "./core";
+import { cable, cancelStep, clearPicks, dropPick, openFile, type Pick, picks, picksView, send, setPicksView, showFile, step, type Sort, targets } from "./core";
 import { Icon, type IconName, Round } from "./icons";
 import { plural, size } from "./words";
 
@@ -144,10 +144,13 @@ export function Choice(p: { small: boolean; over: boolean; onFiles: () => void; 
               </li>
           )}</Files>
         </Show>
+        <Show when={step()}>{(s) => (
+          <div class="faster rise">{s().failed ? <span class="grow bad">{s().failed}</span> : <><i class="spin" /><span class="grow"><b>Connecting to {s().name}</b>{s().hint ? <> {s().hint}</> : ""}</span></>}<button class="soft" onClick={cancelStep}>{s().failed ? "OK" : "Cancel"}</button></div>
+        )}</Show>
         <div class="row foot">
           <button class="soft" onClick={p.onFiles}>Add files</button><button class="soft" onClick={p.onFolders}>Add folders</button>
           <span class="grow" />
-          <button class="strong send" disabled={!targets().length} onClick={send}><Icon of="send" size={20} width={2.3} />{targets().length > 1 ? `Send to ${targets().length} devices` : targets().length ? `Send to ${targets()[0].name}` : "Choose a device on the left"}</button>
+          <button class="strong send" disabled={!targets().length || !!(step() && !step()!.failed)} onClick={send}><Icon of="send" size={20} width={2.3} />{targets().length > 1 ? `Send to ${targets().length} devices` : targets().length ? `Send to ${targets()[0].name}` : cable() ? "No phone on the cable yet" : "Choose a device on the left"}</button>
         </div>
       </Show>
       <Show when={seen()}>{(s) => <Preview all={shown()} first={s().path} from={s().from} onClose={() => setSeen(null)} />}</Show>

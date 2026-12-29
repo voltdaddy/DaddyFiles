@@ -107,6 +107,21 @@ input::placeholder { color: var(--dim); }
 .one[aria-pressed="true"] .animal { box-shadow: 0 0 0 4px var(--green); }
 .one em { position: absolute; right: -8px; bottom: -7px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--dim); transition: background-color 0.2s, color 0.2s; }
 .one[aria-pressed="true"] em { background: var(--green); color: var(--on-green); }
+.head { min-height: 44px; }
+.head .soft { min-height: 36px; padding: 0 17px; }
+.head .round { margin: 0 -4px 0 -8px; }
+/* Two devices and the cable between them. Dots run towards the phone. Only transforms move. */
+.wire { display: flex; justify-content: center; padding: 46px 0 34px; }
+.wire > div { width: 110px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.wire .animal, .wire .disc { width: 72px; height: 72px; }
+.wire b { font-size: 13px; line-height: 17px; text-align: center; overflow-wrap: anywhere; }
+.wire i { position: relative; width: 92px; height: 6px; margin-top: 33px; border-radius: 3px; background: radial-gradient(circle, var(--line) 2.2px, transparent 2.7px) 0 0 / 13px 6px; }
+.wire.live i { background: color-mix(in srgb, var(--green) 28%, transparent); }
+.wire em { display: none; }
+.wire.live em { display: block; position: absolute; left: -5px; top: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); animation: along 1.5s linear infinite; }
+.wire em:nth-child(2) { animation-delay: -0.5s !important; }
+.wire em:nth-child(3) { animation-delay: -1s !important; }
+@keyframes along { 0% { transform: translateX(0) scale(0); } 50% { transform: translateX(46px) scale(1); } 100% { transform: translateX(92px) scale(0); } }
 .looking { text-align: center; padding: 0 12px 6px; }
 
 .devices { display: flex; flex-direction: column; gap: 7px; }
@@ -144,6 +159,16 @@ input::placeholder { color: var(--dim); }
 .together { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
 .together .top { display: flex; align-items: stretch; gap: 26px; }
 .faster { display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 18px; min-height: 60px; border-radius: 16px; background: var(--soft); color: var(--soft-ink); font-size: 15px; }
+.spin { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 3px solid var(--card); border-top-color: var(--green); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+.trouble { padding: 6px 18px; }
+.trouble.card { gap: 0; }
+.fold-head { width: 100%; padding: 0; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; font-weight: 500; color: var(--dim); }
+.fold-head:active:not(:disabled) { scale: 1; }
+.fold-head span { display: grid; transition: rotate 0.35s var(--ease); }
+.fold-head .turned { rotate: 180deg; }
+.trouble .fold form { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
+.trouble .fold > div > :last-child { padding-bottom: 14px; }
 .faster .going { width: 120px; background: var(--card); }
 .speed { display: flex; align-items: baseline; gap: 9px; color: var(--green); width: 262px; }
 .speed b { font-size: 82px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }

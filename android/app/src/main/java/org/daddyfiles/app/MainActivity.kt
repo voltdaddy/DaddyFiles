@@ -71,7 +71,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How far in a screen lies. Going in comes from the right and over the old one, going back uncovers what was below. */
-enum class Screen(val depth: Int) { Home(0), Received(0), History(0), Settings(0), SendTo(1), Transfers(2), Receive(1) }
+enum class Screen(val depth: Int) { Home(0), Received(0), History(0), Settings(0), SendTo(1), SendUsb(2), Transfers(3), Receive(1), ReceiveUsb(2), Setup(1);
+
+    /** Where the arrow at the top and the back button lead. */
+    val back get() = when (this) { SendUsb -> SendTo; ReceiveUsb -> Receive; else -> Home }
+}
 
 private val pages = Screen.entries.filter { it.depth == 0 }
 
@@ -79,7 +83,7 @@ private val pages = Screen.entries.filter { it.depth == 0 }
 private data class Front(val screen: Screen, val question: Transfer?) {
     /** The four pages of the menu are one place here. Between them only what lies below changes. */
     val key: Any get() = question?.key ?: if (screen.depth == 0) Unit else screen
-    val depth get() = if (question != null) 3 else screen.depth
+    val depth get() = if (question != null) 4 else screen.depth
     val base get() = question == null && screen.depth == 0
 }
 
@@ -119,23 +123,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Root() {
-    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    var screen by rememberSaveable { mutableStateOf(if (Model.ready) Screen.Home else Screen.Setup) }
     val keep = rememberSaveableStateHolder()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val top = screen == Screen.Home || screen == Screen.Received || screen == Screen.History || screen == Screen.Settings
     fun menu() = scope.launch { drawer.open() }
-
-    // Android 17 asks before an app may talk to devices nearby. Notifications show the progress while the app is closed.
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
-    LaunchedEffect(Unit) {
-        val wanted = buildList {
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
-            if (Build.VERSION.SDK_INT == 29) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-        if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
-    }
 
     // An accepted transfer shows itself.
     val receiving = Model.going.filter { !it.sending && it.state in setOf("checking", "moving") }.map { it.key }
@@ -190,15 +183,21 @@ private fun Root() {
                 }
                 keep.SaveableStateProvider(front.screen) {
                 when (front.screen) {
-                    Screen.SendTo -> SendTo({ screen = Screen.Home }) { screen = Screen.Transfers }
+                    Screen.SendTo -> SendTo({ screen = Screen.Home }, { screen = Screen.SendUsb }) { screen = Screen.Transfers }
+                    Screen.SendUsb -> UsbPage(true, { screen = Screen.SendTo }) { screen = Screen.Transfers }
+                    Screen.ReceiveUsb -> UsbPage(false, { screen = Screen.Receive })
                     Screen.Transfers -> Transfers({ screen = Screen.Home }) { screen = Screen.Home }
-                    Screen.Receive -> Receive { screen = Screen.Home }
+                    Screen.Receive -> Receive({ screen = Screen.ReceiveUsb }) { screen = Screen.Home }
+                    Screen.Setup -> Setup {
+                        Model.begin()
+                        screen = Screen.Home
+                    }
                     else -> Box(Modifier.fillMaxSize())
                 }
                 }
             }
         }
-        BackHandler(screen != Screen.Home && !drawer.isOpen) { screen = Screen.Home }
+        BackHandler(screen != Screen.Home && screen != Screen.Setup && !drawer.isOpen) { screen = screen.back }
         BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         BackHandler(question != null) { question?.let { Model.answer(it, false) } }
 

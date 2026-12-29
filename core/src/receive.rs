@@ -61,9 +61,10 @@ pub(crate) fn control(node: &Arc<Inner>, link: Arc<Link>, name: String) -> Resul
         t
     });
     let known = node.peers.get(&link.peer);
+    let cable = crate::cable::over(link.address.ip());
     transfer.connect_buttons(Some(tx.clone()));
     transfer.list(files.iter().map(|f| (f.path.clone(), f.size, f.folder)));
-    transfer.edit(|v| (v.peer, v.name, v.address, v.code) = (Some(link.peer), name.clone(), Some(link.address), known.is_none().then_some(code)));
+    transfer.edit(|v| (v.peer, v.name, v.address, v.cable, v.code) = (Some(link.peer), name.clone(), Some(link.address), cable, known.is_none().then_some(code)));
     let _watch = watch(&link, &tx, node.config.silence);
 
     let ended = (|| {
@@ -77,7 +78,9 @@ pub(crate) fn control(node: &Arc<Inner>, link: Arc<Link>, name: String) -> Resul
         }
         // It called from a port that is of no use for calling back. A better address from before is kept.
         let address = known.as_ref().and_then(|p| p.address).filter(|a| a.ip() == link.address.ip()).unwrap_or_else(|| (link.address.ip(), crate::node::PORT).into());
-        node.peers.put(link.peer, Peer { name, address: Some(address), auto_accept: known.is_some_and(|p| p.auto_accept) })?;
+        // Every cable has other addresses, so that one is worth nothing tomorrow.
+        let address = if cable { known.as_ref().and_then(|p| p.address) } else { Some(address) };
+        node.peers.put(link.peer, Peer { name, address, auto_accept: known.is_some_and(|p| p.auto_accept) })?;
         transfer.edit(|v| v.code = None);
         transfer.set(State::Checking);
         std::fs::create_dir_all(&target)?;
@@ -161,6 +164,7 @@ fn serve(link: &Link, transfer: &Transfer, rx: &Receiver<Input>, s: &Session) ->
             s.store.close()?;
             report(link, transfer, s, &mut said)?;
             transfer.failures(&failed);
+            transfer.saved_as(s.store.other_names());
             transfer.set(State::Done);
             let _ = link.say(&Msg::Complete { failed });
             return Ok(End::Complete);

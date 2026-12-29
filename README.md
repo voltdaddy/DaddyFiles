@@ -18,9 +18,22 @@ How it works and why is in [docs/DESIGN.md](docs/DESIGN.md).
 | `android/` (Kotlin, over `bridge/` in Rust) | Works on an S25 with Android 16 and in the emulator |
 | `desktop/` (Tauri and SolidJS, with the core inside) | Works |
 | Direct Wi-Fi link between a phone and a PC (`wlan/`) | Works |
-| Direct Wi-Fi link between two phones | Made, but not yet tried with two phones |
+| Direct Wi-Fi link between two phones | Works between two emulators, not yet tried with two real phones |
+| Direct link between two PCs | No. They need the same network |
 
 Earlier versions, each with its app files and its source, are in `versions/` on the developer's PC.
+
+## Connecting
+
+Nobody has to think about networks. One presses **Receive**, the other presses **Send** and touches the device on the radar.
+The devices find each other over Bluetooth and make a direct Wi-Fi link by themselves, with or without a router.
+A device that was used before needs only DaddyFiles to be open. The first page asks once for what this needs.
+
+### Through a USB cable
+
+Press **USB** at the top of the page for sending or receiving. The phone needs USB tethering switched on, which Android lets only you do;
+the page opens the right settings. Windows already has what it needs. How fast it is depends on the cable: about 40 MB/s with a USB 2 cable,
+which is slower than a direct Wi-Fi link. A USB 3 cable has not been tried yet. While tethering is on, the PC uses the internet of the phone.
 
 ## On the phone
 

@@ -1,6 +1,7 @@
 //! Moves files between devices without losing a byte. See `docs/DESIGN.md`.
 
 pub mod board;
+pub mod cable;
 pub mod discover;
 pub mod files;
 pub mod identity;

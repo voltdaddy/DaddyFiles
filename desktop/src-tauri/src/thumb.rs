@@ -30,7 +30,13 @@ pub fn ask(path: PathBuf, size: i32, icon: bool, answer: impl FnOnce(Option<Vec<
                 loop {
                     let next = from.lock().unwrap().recv();
                     let Ok(job) = next else { return };
-                    (job.answer)(picture(&job.path, job.size, job.icon).ok());
+                    // Windows sometimes says "not yet" to the very first question. A sign exists for every file, so it is asked again.
+                    let again = if job.icon { 4 } else { 1 };
+                    let found = (0..again).find_map(|n| {
+                        std::thread::sleep(std::time::Duration::from_millis(n * 80));
+                        picture(&job.path, job.size, job.icon).ok()
+                    });
+                    (job.answer)(found);
                 }
             });
         }

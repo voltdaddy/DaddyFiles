@@ -7,7 +7,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 /** Three waves are on their way at a time, so one leaves every third of this. */
 const BEAT = 4200;
 /** What a device takes, with its name, and what this PC takes in the middle. */
-const BOX = { w: 118, h: 98, middle: 76 };
+const BOX = { w: 118, h: 98, middle: 104 };
 const LEAST = 38;
 /** The outer ring lies just inside. */
 const most = (w: number, h: number, edge = 2) => Math.min(w, h) / 2 - edge;

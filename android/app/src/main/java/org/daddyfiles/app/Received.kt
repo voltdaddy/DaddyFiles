@@ -173,9 +173,9 @@ fun Received(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(c.body)) {
         if (folder == top) TopBar("Received", Icons.Menu, "Menu", onMenu) else TopBar(File(folder).name, Icons.Back, "Back", ::up)
-        Tools("item", "items", false, true, view, Model::showReceived, days?.sumOf { it.second.size } ?: -1, searching, word, { word = it }, { searching = it; if (!it) word = "" })
+        Tools("item", "items", false, true, false, view, Model::showReceived, days?.sumOf { it.second.size } ?: -1, searching, word, { word = it }, { searching = it; if (!it) word = "" })
         AnimatedContent(
-            folder, Modifier.weight(1f).fillMaxWidth(), label = "folder",
+            folder, Modifier.weight(1f).fillMaxWidth().aboveButtons(), label = "folder",
             transitionSpec = {
                 val way = if (targetState.length > initialState.length) 1 else -1
                 (slideInHorizontally(tween(280, easing = Settling)) { it / 4 * way } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(280, easing = Settling)) { -it / 4 * way } + fadeOut(tween(170)))
@@ -207,7 +207,7 @@ fun Received(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit) {
         val dated = all[0].first.isNotEmpty()
         val clock = remember { DateFormat.getTimeFormat(context) }
         LazyVerticalGrid(
-            GridCells.Fixed(if (grid) view.columns else 1), Modifier.weight(1f), contentPadding = PaddingValues(14.dp, if (dated) 0.dp else 14.dp, 14.dp, 24.dp),
+            GridCells.Fixed(if (grid) view.columns else 1), Modifier.weight(1f), contentPadding = PaddingValues(14.dp, if (dated) 0.dp else 14.dp, 14.dp, 24.dp + lineRoom()),
             horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(if (view.mode == Mode.Compact) 0.dp else gap),
         ) {
             all.forEach { (name, items) ->

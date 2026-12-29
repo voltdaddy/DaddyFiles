@@ -133,7 +133,8 @@ pub fn join(network: &str, password: &str, patience: Duration, stop: impl Fn() -
     }
     let service = Service::open()?;
     let before = service.connection().filter(|c| c.isState == wlan_interface_state_connected).map(|c| text(&c.strProfileName)).filter(|p| !p.is_empty() && p != network);
-    let until = Instant::now() + patience;
+    let (began, until) = (Instant::now(), Instant::now() + patience);
+    let tell = |what: &str| eprintln!("join {:.1} s: {what}", began.elapsed().as_secs_f32());
     let had = addresses();
     let own_address = || addresses().into_iter().find(|a| !had.contains(a));
     let wait = |ready: &dyn Fn() -> bool, at_most: Duration| {
@@ -174,18 +175,21 @@ pub fn join(network: &str, password: &str, patience: Duration, stop: impl Fn() -
         return Err("The phone's network cannot be seen from here. Bring the phone closer.".into());
     }
 
+    tell("heard");
     let mut joined = Joined { service, network: network.into(), before, address: Ipv4Addr::UNSPECIFIED };
     let xml = profile(network, password);
     for _ in 0..3 {
         joined.service.connect(wlan_connection_mode_temporary_profile, &xml)?;
         let there = || joined.service.connected_to().as_deref() == Some(network);
         if wait(&there, Duration::from_secs(8)) && wait(&|| own_address().is_some(), Duration::from_secs(10)) {
+            tell("in");
             joined.address = own_address().unwrap_or(Ipv4Addr::UNSPECIFIED);
             if std::env::var_os("DADDYFILES_SCAN").is_none() {
                 joined.service.quiet();
             }
             return Ok(joined);
         }
+        tell("not in");
         if Instant::now() > until || stop() {
             break;
         }

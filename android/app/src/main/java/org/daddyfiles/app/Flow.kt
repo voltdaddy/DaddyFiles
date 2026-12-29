@@ -3,6 +3,10 @@ package org.daddyfiles.app
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -64,10 +68,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** A page of cards that scrolls. */
+/** A page of cards that scrolls. `last` when no bar follows below it. */
 @Composable
-fun ColumnScope.Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(12.dp), content = content)
+fun ColumnScope.Page(last: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.weight(1f).fillMaxWidth().then(if (last) Modifier.aboveButtons() else Modifier), Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp).padding(bottom = if (last) lineRoom() else 0.dp), Arrangement.spacedBy(12.dp), content = content)
 }
 
 /** All transfers that are running or wait for something. */
@@ -86,19 +90,22 @@ fun Transfers(onBack: () -> Unit, onDone: () -> Unit) {
         Page {
             Column {
                 // At the top, where it is seen without scrolling, however many files there are.
-                GoFaster(open)
+                Way(open)
                 AnimatedContent(all.size == 1, transitionSpec = { softly() }, label = "how many") { one -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { if (one) One(all[0]) else Several(all) } }
             }
         }
         BottomBar {
             val stopped = all.filter { it.canContinue }
+            // “Accept” lay in the same place a moment ago. A second touch meant for it must not pause or stop anything.
+            val came = remember { android.os.SystemClock.uptimeMillis() }
+            fun meant() = android.os.SystemClock.uptimeMillis() - came > 700
             AnimatedContent(if (open.isNotEmpty()) 0 else if (stopped.isNotEmpty()) 1 else 2, Modifier.weight(1f), transitionSpec = { softly() }, label = "buttons") { kind -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { when (kind) {
                 0 -> {
-                    Pill(if (open.size > 1) "Stop all" else "Stop", Modifier.weight(1f)) { open.forEach(Model::cancel) }
+                    Pill(if (open.size > 1) "Stop all" else "Stop", Modifier.weight(1f)) { if (meant()) open.forEach(Model::cancel) }
                     val moving = open.filter { it.state == "moving" || it.state == "paused" }
                     // Always in its place, so that nothing moves when the files begin to.
                     val paused = moving.isNotEmpty() && moving.all { it.state == "paused" }
-                    Pill((if (paused) "Resume" else "Pause") + if (moving.size > 1) " all" else "", Modifier.weight(1f), true, moving.isNotEmpty()) { moving.forEach { Model.pause(it, !paused) } }
+                    Pill((if (paused) "Resume" else "Pause") + if (moving.size > 1) " all" else "", Modifier.weight(1f), true, moving.isNotEmpty()) { if (meant()) moving.forEach { Model.pause(it, !paused) } }
                 }
                 1 -> {
                     Pill("Stop here", Modifier.weight(1f)) { Model.forget(all) }
@@ -118,7 +125,7 @@ private fun One(t: Transfer) {
     // Steps that follow each other within a blink share one picture. Only what is really another picture changes over.
     val step = when (t.state) { "connecting", "waiting" -> "meet"; "compare", "done", "stopped" -> t.state; else -> "run" }
     AnimatedContent(step, transitionSpec = { softly() }, label = "step") { s -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { when (s) {
-        "meet" -> Notice(Icons.Pc, if (t.state == "connecting") "Connecting to ${t.name}" else "Waiting for ${t.name} to accept", "${plural(t.files, "file")}, ${size(t.total)}", t.peer)
+        "meet" -> Notice(Icons.Swap, if (t.state == "connecting") "Connecting to ${t.name}" else "Waiting for ${t.name} to accept", "${plural(t.files, "file")}, ${size(t.total)}", t.peer)
         "compare" -> Compare(t)
         "done" -> Done(t)
         "stopped" -> Stopped(t)
@@ -319,54 +326,35 @@ fun Asking(t: Transfer, onAnswer: (Boolean, Boolean) -> Unit) {
     }
 }
 
-/** Below this the router is most likely what holds the files up. */
-private const val SLOW = 40_000_000L
-
-/** Tells that there is a faster way, when there is one and it is worth it, and what to press. */
+/** Which way the files take. The change to the faster one happens by itself, so this only tells. */
 @Composable
-private fun GoFaster(open: List<Transfer>) {
+private fun Way(open: List<Transfer>) {
     val context = LocalContext.current
-    val now by rememberUpdatedState(open)
-    var worth by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        var slow = 0
-        // Three seconds in a row, and more than ten to go. What was said once stays, so it does not flicker.
-        while (!worth) {
-            delay(500)
-            val speed = now.sumOf { it.speed }
-            val left = now.sumOf { it.total - it.done }
-            slow = if (speed in 1 until SLOW && left / speed > 10) slow + 1 else 0
-            if (slow >= 6) worth = true
-        }
-    }
-    val s = Direct.state
-    val known = remember { arrayOfNulls<Transfer>(1) }
-    (open.firstOrNull { t -> Model.devices.any { it.id == t.peer } } ?: open.firstOrNull())?.let { known[0] = it }
-    val other = known[0] ?: return
-    val show = when {
-        open.none { it.state != "compare" && it.state != "waiting" } -> false
-        s is Direct.On || s is Direct.Starting -> true
-        // In the network that another phone makes, it is the short way already.
-        else -> worth && Model.addresses.none { it.startsWith("192.168.49.") }
-    }
-    val phone = Model.devices.firstOrNull { it.id == other.peer }?.phone == true
-    fun go() = Direct.start(context, other.sending, forNow = true)
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) go() else Model.note = "Without this permission Android does not let the app make its own network." }
-    Coming(show) { Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.soft).animateContentSize(tween(240, easing = Settling)).padding(18.dp), Arrangement.spacedBy(10.dp)) {
-        when {
-            s is Direct.On && s.joined > 0 -> Strong("On the direct link: the fast way", color = c.softInk)
-            s is Direct.On -> {
-                Strong("This phone is ready", size = 17.sp, color = c.softInk)
-                Say(if (phone) "Point the camera of ${other.name} at this code and join. The files go on by themselves." else "Now press Switch now on ${other.name}. The files go on by themselves.", color = c.softInk)
-                if (phone) Code(s)
-            }
-            else -> {
-                Strong("This can go faster", size = 17.sp, color = c.softInk)
-                Say(if (s is Direct.Failed) s.why else "The Wi-Fi of the router is the limit here. A direct link between the two is usually several times faster.", color = if (s is Direct.Failed) c.bad else c.softInk)
-                Pill(if (s is Direct.Starting) "Getting ready" else "Go faster", Modifier.fillMaxWidth(), true, s !is Direct.Starting) { if (granted(context, Direct.permission())) go() else ask.launch(Direct.permission()) }
+    val address = open.firstOrNull { it.address != null }?.address
+    val own = remember(address, Direct.on) { address != null && Direct.inHotspot(context, address) }
+    val short = own || (Direct.on?.joined ?: 0) > 0 || open.any { Reach.direct(it.address) }
+    val changing = !short && (Direct.joining || Direct.state is Direct.Starting || Direct.on != null || Direct.into != null)
+    val running = open.any { it.state != "compare" && it.state != "waiting" && it.state != "asking" }
+    val fast = remember { booleanArrayOf(false) }
+    if (short || changing) fast[0] = short
+    val cable = open.isNotEmpty() && open.all { it.cable }
+    // Only after a while, and not for small files: those are never as fast as the cable.
+    val slow = open.any { it.cable && it.state == "moving" && it.seconds > 4 && it.done / it.seconds < 50_000_000 && it.total / it.files > 20_000_000 }
+    Coming(running && cable) {
+        Row(Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.soft).heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Sign(Icons.Check, 20.dp, c.softInk)
+            Column {
+                Strong("Through the USB cable", color = c.softInk)
+                Coming(slow) { Say("This cable is slow. A USB 3 cable is several times faster.", size = 13.sp, color = c.softInk) }
             }
         }
-    } }
+    }
+    Coming(running && !cable && (short || changing)) {
+        Row(Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.soft).heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            if (fast[0]) Sign(Icons.Check, 20.dp, c.softInk) else CircularProgressIndicator(Modifier.size(20.dp), c.softInk, 2.5.dp)
+            Strong(if (fast[0]) "Direct link, full speed" else "Changing to the direct link", color = c.softInk)
+        }
+    }
 }
 
 /** What the camera app of every phone understands: the way into a Wi-Fi network. */
@@ -387,55 +375,48 @@ private fun Code(s: Direct.On) {
     }
 }
 
-/** The network that this phone makes itself. */
+/** For the rare case that the two do not find each other. Closed, because nobody should have to think about it. */
 @Composable
-fun DirectLink(sending: Boolean) {
-    val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes) Direct.start(context, sending) else Model.note = "Without this permission Android does not let the app make its own network."
-    }
-    Card(Modifier.animateContentSize(tween(240, easing = Settling)), 18.dp, 8.dp) {
-        Strong("Direct link, without a router", size = 17.sp)
-        when (val s = Direct.state) {
-            is Direct.On -> {
-                Say(
-                    if (s.joined > 0) "${plural(s.joined, "device")} connected. Transfers now take the short way."
-                    else "On a PC, open DaddyFiles and connect to this phone. On another phone, point the camera at the code and join the network. Then open DaddyFiles there.",
-                    color = c.dim,
-                )
-                if (s.joined == 0) Code(s)
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                    Say("Network", color = c.dim)
-                    Strong(s.network, size = 18.sp, color = c.green)
-                }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                    Say("Password", color = c.dim)
-                    Strong(s.password, size = 18.sp, color = c.green)
-                }
-                Hint(if (s.megahertz >= 5000) "On 5 GHz, the fast band" else "On 2.4 GHz only. This phone does not allow more here.")
-                Pill("Stop direct link", Modifier.fillMaxWidth(), tall = 48.dp) { Direct.stop() }
-            }
-            else -> {
-                Say(if (s is Direct.Failed) s.why else "Many times faster than a 2.4 GHz router. The PC leaves its own Wi-Fi meanwhile.", color = if (s is Direct.Failed) c.bad else c.dim)
-                Pill(if (s is Direct.Starting) "Starting" else "Start direct link", Modifier.fillMaxWidth(), enabled = s !is Direct.Starting, tall = 48.dp) {
-                    if (granted(context, Direct.permission())) Direct.start(context, sending) else ask.launch(Direct.permission())
-                }
-            }
+fun Trouble(title: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turned by animateFloatAsState(if (open) 90f else 0f, tween(200), label = "arrow")
+    Card {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { selected = open }.heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Say(title, Modifier.weight(1f), color = c.dim)
+            Sign(Icons.Next, 18.dp, c.dim, modifier = Modifier.graphicsLayer { rotationZ = turned })
         }
+        Coming(open) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp), Arrangement.spacedBy(10.dp), content = content) }
     }
 }
 
+/** Being open is all it takes: this phone makes the connection, and whoever sends comes to it. */
 @Composable
-fun Receive(onBack: () -> Unit) = Column(Modifier.fillMaxSize().background(c.body)) {
-    TopBar("Receive", Icons.Back, "Back", onBack)
-    Page {
-        Notice(Icons.Phone, "Visible as ${Model.name}", "On the other device, choose what to send, then pick ${Model.name} from the list. You are asked before anything is saved.")
-        DirectLink(false)
-        Card(pad = 18.dp, gap = 4.dp) {
-            Strong("If it does not find this phone")
-            Say("Type this address there:", color = c.dim)
-            if (Model.addresses.isEmpty()) Strong("Not connected. Turn on Wi-Fi first.", color = c.bad)
-            Model.addresses.forEach { Say(it, size = 24.sp, color = c.green, weight = FontWeight.Bold, figures = true) }
+fun Receive(onUsb: () -> Unit, onBack: () -> Unit) = Column(Modifier.fillMaxSize().background(c.body)) {
+    val app = LocalContext.current.applicationContext as android.app.Application
+    DisposableEffect(Unit) {
+        Reach.receive(app, true)
+        onDispose { Reach.receive(app, false) }
+    }
+    val need = rememberNeed()
+    val s = Direct.state
+    val ready = need == null && (s is Direct.On || Direct.into != null)
+    TopBar("Receive", Icons.Back, "Back", onBack, { UsbButton(onUsb) })
+    Page(last = true) {
+        Column {
+            Missing(need)
+            Radar(emptyList(), emptySet()) {}
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(240, easing = Settling)), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+                Strong(if (need != null) "Not ready yet" else if (ready) "Ready to receive" else if (s is Direct.Failed) "Visible on the same Wi-Fi" else "Getting ready", size = 22.sp, align = TextAlign.Center)
+                Say(if (s is Direct.Failed) s.why else "On the other device press Send and choose ${Model.name}.", color = c.dim, align = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+        }
+        Trouble("The other device does not find this one?") {
+            Say("Both need DaddyFiles open, with Wi-Fi and Bluetooth on.", size = 14.sp, color = c.dim)
+            (s as? Direct.On)?.let {
+                Say("A phone without Bluetooth can point its camera at this code and join.", size = 14.sp, color = c.dim)
+                Code(it)
+            }
+            if (Model.addresses.isNotEmpty()) Say("On the same Wi-Fi this address also works: ${Model.addresses.joinToString(" or ")}", size = 14.sp, color = c.dim)
         }
     }
 }

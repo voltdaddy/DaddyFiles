@@ -4,7 +4,7 @@ use crate::identity::DeviceId;
 use crate::wire::{Msg, Refusal};
 use crate::{Error, Result};
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,8 @@ pub struct View {
     pub peer: Option<DeviceId>,
     pub name: String,
     pub address: Option<SocketAddr>,
+    /// Over a USB cable. Then it does not look for a better way.
+    pub cable: bool,
     pub state: State,
     /// The six digits, while the devices do not know each other.
     pub code: Option<String>,
@@ -98,6 +100,8 @@ struct Inner {
     /// Name, size, and whether it is a folder.
     names: Vec<(String, u64, bool)>,
     finished: Vec<bool>,
+    /// What received files are called here, where that is not their own name.
+    saved: HashMap<u32, String>,
     inbox: Option<Sender<Input>>,
     marks: VecDeque<(Instant, u64)>,
     since: Instant,
@@ -110,13 +114,16 @@ pub struct FileView {
     pub name: String,
     pub size: u64,
     pub finished: bool,
+    /// The name it got here, when its own was taken. Known once everything is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved: Option<String>,
 }
 
 impl Transfer {
     pub(crate) fn new(key: String, sending: bool, name: String) -> Arc<Self> {
         let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let view = View { key, sending, peer: None, name, address: None, state: State::Connecting, code: None, total: 0, done: 0, files: 0, files_done: 0, speed: 0, seconds: 0.0, failed: Vec::new(), started };
-        Arc::new(Transfer { inner: Mutex::new(Inner { view, names: Vec::new(), finished: Vec::new(), inbox: None, marks: VecDeque::new(), since: Instant::now(), moved: 0.0 }) })
+        let view = View { key, sending, peer: None, name, address: None, cable: false, state: State::Connecting, code: None, total: 0, done: 0, files: 0, files_done: 0, speed: 0, seconds: 0.0, failed: Vec::new(), started };
+        Arc::new(Transfer { inner: Mutex::new(Inner { view, names: Vec::new(), finished: Vec::new(), saved: HashMap::new(), inbox: None, marks: VecDeque::new(), since: Instant::now(), moved: 0.0 }) })
     }
 
     pub fn view(&self) -> View {
@@ -136,7 +143,8 @@ impl Transfer {
     /// Part of the list of files, which can be very long.
     pub fn files(&self, from: usize, count: usize) -> Vec<FileView> {
         let i = self.inner.lock().unwrap();
-        i.names.iter().zip(&i.finished).filter(|(n, _)| !n.2).skip(from).take(count).map(|((name, size, _), finished)| FileView { name: name.clone(), size: *size, finished: *finished }).collect()
+        let all = i.names.iter().zip(&i.finished).enumerate().filter(|(_, (n, _))| !n.2);
+        all.skip(from).take(count).map(|(at, ((name, size, _), finished))| FileView { name: name.clone(), size: *size, finished: *finished, saved: i.saved.get(&(at as u32)).cloned() }).collect()
     }
 
     pub(crate) fn edit(&self, f: impl FnOnce(&mut View)) {
@@ -182,6 +190,10 @@ impl Transfer {
     pub(crate) fn finish_all_but(&self, failed: &std::collections::HashSet<u32>) {
         let all = self.inner.lock().unwrap().names.len() as u32;
         self.finish_files((0..all).filter(|f| !failed.contains(f)));
+    }
+
+    pub(crate) fn saved_as(&self, names: Vec<(u32, String)>) {
+        self.inner.lock().unwrap().saved = names.into_iter().collect();
     }
 
     pub(crate) fn failures(&self, failed: &[(u32, String)]) {

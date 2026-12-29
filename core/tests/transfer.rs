@@ -66,7 +66,7 @@ impl Device {
         self.through(SocketAddr::from(([127, 0, 0, 1], self.node().port())))
     }
     fn through(&self, address: SocketAddr) -> Target {
-        Target { name: self.name.clone(), address, id: None, scanned: false }
+        Target { name: self.name.clone(), address, id: None, scanned: false, cable: false }
     }
 }
 

@@ -58,14 +58,40 @@ three phones on one link each get about a third of its speed.
 
 ### Direct link
 
-Without a router, or with a slow one, the phone makes a Wi-Fi network of its own on 5 GHz, and the PC goes into it.
+The devices make the way to each other by themselves. The user only chooses whom to send to.
 
-- The phone tells name and password only to devices whose number was compared before, over the encrypted connection.
-  Another phone reads them from a code with its camera; on a PC they can be typed.
-- The PC goes in with a profile that Windows does not keep, and back to its old Wi-Fi when the link ends or the app closes.
-- A running transfer changes over by the same means as after an error: it connects again and goes on. Both sides are told
-  that the network changed, so this takes about two seconds instead of the ten after which a silent line counts as dead.
+- **Finding.** Every open app calls out over Bluetooth: the first half of its id, whether it is a phone, and its name. No network is needed for that.
+- **Who makes the network.** Between two phones the one that receives, because Wi-Fi Direct is much faster towards the phone that made it.
+  With a PC always the phone, and when it sends, as a hotspot of the app: that sends three times as fast from an S25 as Wi-Fi Direct (70 against 20 MB/s). When one phone sends to several, the sender.
+- **The way in** is also called out over Bluetooth: the end of the network's name, its password and channel, and whom it is meant for.
+  Android lets an app into a Wi-Fi Direct network whose name and password it knows without asking anybody.
+- **On the same Wi-Fi** the files start at once. When more than 12 seconds are left, one side makes a network, tells the other over the
+  encrypted line, and the running files change over. Of two addresses of a device the one in the direct network always wins (`discover.rs`).
+- **Afterwards** every link ends by itself, and a PC goes back to its own Wi-Fi.
+- A PC changes its network by itself only for a phone whose number was compared before. For others it asks.
+
+What this gives away: anybody near can read the password and enter that network while it lasts. It is a new one each time the app starts,
+there is no internet in it, and everything sent is encrypted for the other device. A stranger still has to compare the six digits.
+Somebody could imitate the Bluetooth call of a known phone and draw a PC into another network for up to twenty seconds. He gets no files and
+cannot send any, because the devices prove their keys to each other.
+
+- A running transfer changes over by the same means as after an error: it connects again and goes on.
+- A busy radio does not find a new network, so the files rest for the moment of the change.
 - While the PC is in the link, Windows must not look for other networks. That alone more than doubled the speed.
+
+### USB cable
+
+With USB tethering on, the phone is a network card for the PC, so finding, encryption, checking and going on after a break are the same as over Wi-Fi.
+The other ways were worse: accessory mode may need a driver on Windows, MTP cannot go on in the middle of a file, and ADB is for developers.
+
+- **Which network is a cable** says the name of the network card on Android (`rndis0`, `ncm0`, `usb0`) and the driver on Windows ("Remote NDIS", "NCM"). See `cable.rs`.
+- **Only by choice.** Whoever is heard over a cable is kept in a list of its own and never appears on the radar. A transfer that was started over the
+  cable (`Target.cable`) does not change over to Wi-Fi.
+- **Cable out:** the links in that network are closed within two seconds, and the transfer stops with "The USB cable was taken out". Continue takes the cable
+  if it is there again, else any other way.
+- The address in a cable's network is another one each time, so it is not remembered for known devices.
+- Android has no way for an app to switch tethering on. The page opens the settings and notices by itself when it is on (`USB_STATE`).
+- Windows prefers the phone's internet while tethering is on. An app without administrator rights cannot change that, so both apps say it.
 
 Through a router every byte crosses the air twice, on the same channel. With the phone in the next room that gave 14 MB/s where
 the disk could read 118. So when files crawl for three seconds with more than ten to go, both screens say that there is a faster way

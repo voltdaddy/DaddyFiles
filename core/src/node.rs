@@ -1,6 +1,7 @@
 //! This device: it listens, finds others, sends and receives.
 
 use crate::board::{Board, Input, State, Transfer};
+use crate::cable::{self, Cable};
 use crate::discover::{Discovery, Found};
 use crate::files::{Pick, collect};
 use crate::identity::{DeviceId, Identity, Peers, random};
@@ -93,6 +94,9 @@ impl Inner {
     pub fn finds(&self) -> bool {
         self.discovery.is_some()
     }
+    pub fn on_cable(&self, id: &DeviceId) -> Option<SocketAddr> {
+        self.discovery.as_ref()?.cabled().into_iter().find(|f| f.id == *id).map(|f| f.address)
+    }
     pub fn locate(&self, id: &DeviceId) -> Option<SocketAddr> {
         self.discovery.as_ref()?.found().into_iter().find(|f| f.id == *id).map(|f| f.address)
     }
@@ -113,10 +117,16 @@ impl Node {
         let theirs = links.clone();
         // A device that went into another network does not hear us any more at the old address.
         let moved = move |id: DeviceId, now: IpAddr| {
-            let old: Vec<_> = theirs.lock().unwrap().iter().filter_map(|l| l.upgrade()).filter(|l| l.peer == id && l.address.ip() != now).collect();
+            let old: Vec<_> = theirs.lock().unwrap().iter().filter_map(|l| l.upgrade()).filter(|l| l.peer == id && l.address.ip() != now && !cable::over(l.address.ip())).collect();
             old.iter().for_each(|l| l.close());
         };
-        let discovery = if config.discover { Discovery::start(me.id, config.name.clone(), config.kind.clone(), address.port(), moved).ok() } else { None };
+        let theirs = links.clone();
+        // Otherwise it would take ten seconds to notice.
+        let gone = move |c: Cable| {
+            let old: Vec<_> = theirs.lock().unwrap().iter().filter_map(|l| l.upgrade()).filter(|l| c.reaches(l.address.ip())).collect();
+            old.iter().for_each(|l| l.close());
+        };
+        let discovery = if config.discover { Discovery::start(me.id, config.name.clone(), config.kind.clone(), address.port(), moved, gone).ok() } else { None };
         let inner = Arc::new(Inner {
             secure: Secure::new(&me)?,
             peers: Peers::open(&config.folder),
@@ -190,6 +200,11 @@ impl Node {
         self.inner.discovery.as_ref().map(|d| d.found()).unwrap_or_default()
     }
 
+    /// Devices at the other end of a USB cable.
+    pub fn cabled(&self) -> Vec<Found> {
+        self.inner.discovery.as_ref().map(|d| d.cabled()).unwrap_or_default()
+    }
+
     /// Sends the picks to all targets at the same time. Also returns what had to be left out.
     pub fn send(&self, picks: &[Pick], targets: Vec<Target>) -> Result<(Vec<Arc<Transfer>>, Vec<String>)> {
         let (sources, left_out) = collect(picks);
@@ -214,7 +229,7 @@ impl Node {
         let job = file.job.lock().unwrap();
         let (key, target) = (job.key(index), &job.targets[index]);
         let transfer = Transfer::new(key.clone(), true, target.name.clone());
-        transfer.edit(|v| (v.peer, v.address) = (target.id, Some(target.address)));
+        transfer.edit(|v| (v.peer, v.address, v.cable) = (target.id, Some(target.address), target.cable));
         transfer.list(job.sources.iter().map(|s| (s.path.clone(), s.size, s.folder)));
         self.inner.board.add(transfer.clone());
         self.inner.jobs.lock().unwrap().insert(key, (file.clone(), index));
@@ -233,6 +248,17 @@ impl Node {
         let (file, index) = self.inner.jobs.lock().unwrap().get(key).cloned().ok_or(Error::Closed)?;
         if !matches!(transfer.view().state, State::Stopped { can_continue: true, .. }) {
             return Err(Error::Protocol("this transfer cannot be continued".into()));
+        }
+        {
+            // By the cable if it is there again, else by whatever way there is.
+            let mut job = file.job.lock().unwrap();
+            let t = &mut job.targets[index];
+            cable::forget();
+            if t.cable && t.id.and_then(|id| self.inner.on_cable(&id)).is_none() && !cable::over(t.address.ip()) {
+                t.cable = false;
+                t.address = t.id.and_then(|id| self.inner.peers.get(&id)?.address).unwrap_or(t.address);
+                transfer.edit(|v| (v.address, v.cable) = (Some(t.address), false));
+            }
         }
         self.run(&file, index, &transfer);
         Ok(())
@@ -261,8 +287,16 @@ impl Node {
         if let Some(d) = &self.inner.discovery {
             d.again();
         }
-        let links: Vec<_> = self.inner.links.lock().unwrap().iter().filter_map(|l| l.upgrade()).collect();
+        // A cable does not care which Wi-Fi this device is in.
+        let links: Vec<_> = self.inner.links.lock().unwrap().iter().filter_map(|l| l.upgrade()).filter(|l| !cable::over(l.address.ip())).collect();
         links.iter().for_each(|l| l.close());
+    }
+
+    /// This device is in one more network, or in one less.
+    pub fn look_again(&self) {
+        if let Some(d) = &self.inner.discovery {
+            d.ask();
+        }
     }
 
     /// Tells every known device nearby that this one makes a network of its own, also those that appear later.

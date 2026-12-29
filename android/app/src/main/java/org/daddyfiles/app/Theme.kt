@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -255,6 +258,14 @@ fun TopBar(title: String, icon: ImageVector, iconName: String, onIcon: () -> Uni
     }
     below()
 }
+
+/** For pages without a bar at the bottom: where the phone has its three buttons on the screen, the page ends above them. */
+@Composable
+fun Modifier.aboveButtons() = windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+
+/** Where the phone only has the thin line, the page runs on below it, and just the last thing keeps clear of it. */
+@Composable
+fun lineRoom(): Dp = (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()).coerceAtLeast(0.dp)
 
 /** The buttons at the bottom, within reach of the thumb. */
 @Composable
