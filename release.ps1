@@ -25,6 +25,7 @@ if ($Publish -or $Trial) {
     if ((git rev-parse HEAD) -ne (git rev-parse origin/main)) { Stop-With 'This is not what is on GitHub. Push first.' }
 }
 "DaddyFiles $version"
+$began = Get-Date
 
 'Tests'
 Invoke-Tool 'cargo test'
@@ -44,6 +45,9 @@ $tools = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" | Sort-Object
 $who = cmd /c "`"$($tools.FullName)\apksigner.bat`" verify --print-certs $apk 2>&1"
 if ("$who" -notmatch 'CN=VoltDaddy') { Stop-With 'The phone app is not signed with the key of DaddyFiles.' }
 if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$version*") { Stop-With "The PC app is $((Get-Item $exe).VersionInfo.ProductVersion), not $version" }
+
+# Each kind of phone has its own library inside, and all of them must be from this very build.
+Get-ChildItem android\app\build\rust -Recurse -Filter *.so | ForEach-Object { if ($_.LastWriteTime -lt $began) { Stop-With "$($_.FullName) is left over from an earlier build." } }
 
 function Get-Entry($path) { [ordered]@{ name = (Split-Path $path -Leaf); size = (Get-Item $path).Length; sha256 = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() } }
 $list = [ordered]@{ version = $version; notes = $notes; android = (Get-Entry $apk); windows = (Get-Entry $exe) } | ConvertTo-Json -Depth 4

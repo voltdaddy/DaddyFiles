@@ -50,7 +50,7 @@ object Update {
         state = Looking
         scope.launch {
             state = try {
-                val u = withContext(Dispatchers.IO) { Core.ask("update", "text" to text("update.json"), "signature" to text("update.sig")) }.optJSONObject("update")
+                val u = withContext(Dispatchers.IO) { Core.ask("update", "text" to text("update.json"), "signature" to text("update.sig"), "have" to BuildConfig.VERSION_NAME) }.optJSONObject("update")
                 found = u?.let(::read)
                 found ?: Newest
             } catch (e: Exception) {

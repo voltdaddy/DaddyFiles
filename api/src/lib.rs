@@ -47,7 +47,8 @@ enum Request {
     /// The download folder of this user, wherever it was moved to.
     Downloads,
     /// Whether the newest version on GitHub is genuine, and newer than this one.
-    Update { text: String, signature: String },
+    /// `have` is the version of the app around this, which is what the system compares when it installs.
+    Update { text: String, signature: String, have: String },
     /// Size and number of files of something that was chosen.
     Weigh { path: PathBuf },
 }
@@ -98,8 +99,7 @@ fn handle(request: Request) -> Result<Value, Box<dyn std::error::Error>> {
             let (found, _) = daddyfiles_core::files::collect(&[Pick::from(path)]);
             return Ok(json!({ "size": found.iter().map(|f| f.size).sum::<u64>(), "files": found.iter().filter(|f| !f.folder).count(), "folder": path.is_dir() }));
         }
-        Request::Update { text, signature } => {
-            let have = env!("CARGO_PKG_VERSION");
+        Request::Update { text, signature, have } => {
             return Ok(json!({ "have": have, "update": update::check(text, signature, have)? }));
         }
         Request::Qr { text } => {

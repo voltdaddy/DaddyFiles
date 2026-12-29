@@ -38,7 +38,7 @@ fn text(name: &str) -> Result<String, String> {
 
 #[tauri::command(async)]
 pub fn update_look() -> Result<Value, String> {
-    let answer = api::ask(json!({ "do": "update", "text": text("update.json")?, "signature": text("update.sig")? }))?;
+    let answer = api::ask(json!({ "do": "update", "text": text("update.json")?, "signature": text("update.sig")?, "have": env!("CARGO_PKG_VERSION") }))?;
     *FOUND.lock().unwrap() = serde_json::from_value(answer["update"].clone()).unwrap_or_default();
     Ok(answer)
 }

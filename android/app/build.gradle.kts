@@ -76,6 +76,8 @@ val rust = tasks.register<Exec>("rust") {
     val out = layout.buildDirectory.dir("rust").get().asFile.path
     // Otherwise `clean` could take the library away again after it was built.
     mustRunAfter("clean")
+    // `cargo ndk` leaves a library alone that is younger than what it built, also when that is one of another version.
+    doFirst { File(out).deleteRecursively() }
     workingDir = rootDir.parentFile
     environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.ndkDirectory.get().asFile.path)
     commandLine(
