@@ -13,7 +13,8 @@ How it works and why is in [docs/DESIGN.md](docs/DESIGN.md). What is new is in [
 
 From the [newest release](https://github.com/voltdaddy/DaddyFiles/releases/latest):
 
-- **Phone** (Android 10 or newer): `DaddyFiles-….apk`. Android asks once whether your browser may install apps.
+- **Phone** (Android 10 or newer): `DaddyFiles-….apk`. Android asks once whether your browser may install apps, and Google Play Protect may offer to
+  scan it, because it does not come from the Play Store: Scan app, then Install.
 - **PC** (Windows 10 or 11): `DaddyFiles.exe`. It needs no installing; put it into a folder of your own.
   It has no paid certificate, so Windows may warn that it does not know the program: More info, Run anyway.
 

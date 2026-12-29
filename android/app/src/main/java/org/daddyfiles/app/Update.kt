@@ -8,7 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,6 +33,8 @@ object Update {
     data object Looking : State
     data object Newest : State
     data class Found(val version: String, val notes: List<String>, val size: Long, val name: String, val sha256: String) : State
+    /** Android wants a yes in its settings, once, before an app may bring its own update. */
+    data object Asking : State
     data class Coming(val part: Float) : State
     /** Android does the rest, and may ask the user. */
     data object Installing : State
@@ -67,6 +71,13 @@ object Update {
             Model.note = "Files are on their way. Update when they are over."
             return
         }
+        // Asked for before anything is fetched: Android gives up an update whose question it could not ask.
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            state = Asking
+            val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { app.startActivity(page) }.onFailure { state = Failed("Allow DaddyFiles to install apps in the settings of this phone, then try again.") }
+            return
+        }
         state = Coming(0f)
         scope.launch {
             val file = File(app.cacheDir, "update.apk")
@@ -80,6 +91,18 @@ object Update {
                 file.delete()
             }
         }
+    }
+
+    /** The app is in front again. With the yes it goes on by itself, without one it can be tried again. */
+    fun back(app: Application) {
+        if (state !is Asking) return
+        state = found ?: Idle
+        if (app.packageManager.canRequestPackageInstalls()) take(app)
+    }
+
+    /** The user said no to Android. */
+    fun refused() {
+        state = found ?: Idle
     }
 
     private fun reason(e: Exception) = when (e) {
@@ -164,7 +187,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 runCatching { context.startActivity(ask!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Update.state = Update.Failed("Android does not show its question for installing. Try again.") }
             }
             PackageInstaller.STATUS_SUCCESS -> {}
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Update.state = Update.Idle
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Update.refused()
             else -> Update.state = Update.Failed(
                 when (status) {
                     PackageInstaller.STATUS_FAILURE_STORAGE -> "There is not enough space on this phone."

@@ -117,7 +117,8 @@ private fun Updates() {
                 is Update.Newest -> Hint("This is the newest version.")
                 is Update.Looking -> Hint("Asking GitHub")
                 is Update.Coming -> Hint("${(s.part * 100).toInt()}% is here")
-                is Update.Installing -> Hint("Android is installing it. The app closes for that; open it again afterwards.")
+                is Update.Asking -> Hint("Allow it in the settings of Android, then come back. That is needed only once.")
+                is Update.Installing -> Hint("Android is installing it, and Google may want to look at it first. The app closes for that; open it again afterwards.")
                 is Update.Failed -> Say(s.why, size = 13.sp, color = c.bad)
                 is Update.Idle -> Hint("Looks on GitHub only when you touch the button.")
             }

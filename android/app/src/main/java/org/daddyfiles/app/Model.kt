@@ -334,6 +334,7 @@ object Model {
         visible = on
         if (on) Near.call(app, id, name) else if (active.isEmpty()) Near.quiet()
         Reach.awake(app, on)
+        if (on) Update.back(app)
         if (multicast == null) multicast = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.createMulticastLock("daddyfiles")?.apply { setReferenceCounted(false) }
         runCatching { if (on) multicast?.acquire() else if (active.isEmpty()) multicast?.release() }
     }
