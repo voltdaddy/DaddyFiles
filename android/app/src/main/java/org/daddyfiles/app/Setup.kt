@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,8 +25,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -128,7 +130,8 @@ fun Setup(onDone: () -> Unit) {
     val missing = connecting().any { !granted(context, it) }
     // The signs of the phone at the top are white, as on every other page.
     Column(Modifier.fillMaxSize().background(c.bar).statusBarsPadding().background(c.body).navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(0.7f))
+        // On a small screen this part scrolls, and the buttons below it stay where they can be reached. A little above the middle.
+        Box(Modifier.weight(1f).fillMaxWidth(), BiasAlignment(0f, -0.18f)) { Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { listOf("a", "f", "k").forEach { Animal("setup-$it", 64.dp) } }
         Say("Connecting is one touch", Modifier.padding(top = 26.dp), 26.sp, weight = FontWeight.Bold, align = TextAlign.Center)
         Say("DaddyFiles finds the devices around you and makes the connection by itself. For that your phone asks you once.", Modifier.padding(top = 8.dp).widthIn(max = 420.dp), 16.sp, c.dim, align = TextAlign.Center)
@@ -139,8 +142,8 @@ fun Setup(onDone: () -> Unit) {
             Line()
             Thing(Icons.Info, "Notifications", "Show the progress when the app is closed", besides().all { granted(context, it) })
         }
-        Spacer(Modifier.weight(1f))
-        Pill(need?.button ?: "Start", Modifier.widthIn(max = 460.dp).fillMaxWidth(), true, tall = 56.dp) { need?.fix?.invoke() ?: onDone() }
+        } }
+        Pill(need?.button ?: "Start", Modifier.padding(top = 12.dp).widthIn(max = 460.dp).fillMaxWidth(), true, tall = 56.dp) { need?.fix?.invoke() ?: onDone() }
         // Never a dead end: choosing files and looking around works without it.
         Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onDone).heightIn(min = 48.dp).padding(horizontal = 22.dp), Alignment.Center) { if (need != null) Say("Not now", color = c.dim) }
     }

@@ -1,13 +1,16 @@
 # Once a month one proposal for each part, with all newer libraries together. The checks then say whether it still works.
+# Whole new generations of a library change how it is used, so nobody is asked about those. Holes in libraries are reported anyway.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule: { interval: monthly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
     groups: { rust: { patterns: ["*"] } }
   - package-ecosystem: npm
     directory: /desktop
     schedule: { interval: monthly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
     groups: { web: { patterns: ["*"] } }
   - package-ecosystem: gradle
     directory: /android
