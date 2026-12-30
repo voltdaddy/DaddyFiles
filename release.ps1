@@ -31,8 +31,9 @@ $began = Get-Date
 Invoke-Tool 'cargo test'
 'PC app'
 Push-Location desktop; Invoke-Tool 'npm ci'; Invoke-Tool 'npm test'; Invoke-Tool 'npm run tauri build -- --no-bundle'; Pop-Location
+# Without its helper in the background, which would hold on to the output and never let this script go on.
 'Phone app'
-Push-Location android; Invoke-Tool '.\gradlew.bat testDebugUnitTest -Pnorust --console=plain'; Invoke-Tool '.\gradlew.bat assembleRelease --console=plain'; Pop-Location
+Push-Location android; Invoke-Tool '.\gradlew.bat testDebugUnitTest -Pnorust --no-daemon --console=plain'; Invoke-Tool '.\gradlew.bat assembleRelease --no-daemon --console=plain'; Pop-Location
 
 New-Item -ItemType Directory -Force dist | Out-Null
 Remove-Item dist\* -Force
