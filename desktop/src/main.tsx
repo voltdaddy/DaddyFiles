@@ -9,6 +9,7 @@ import {
   accept, active, addAddress, addPicks, answerCall, arrived, asking, cable, calling, clearPast, comparing, copyReport, type Device, devices, ended, filesOf, follow, leaveDirect, listed, lookForUpdate, note, now, onCable, openTarget, past, pickCabled, picked, renewal, run, say, set, setCable, setTheme, start, step, takeUpdate, theme, toggle, type Transfer, type Update, version,
 } from "./core";
 import { Animal } from "./animals";
+import { BeamCard } from "./beam-card";
 import { Icon, Round } from "./icons";
 import { Bar, Graph, Speed } from "./motion";
 import { Choice } from "./picks";
@@ -194,6 +195,7 @@ function Work() {
           <Caller />
           <For each={asking()}>{(t) => <Request t={t} />}</For>
           <For each={comparing()}>{(t) => <Question t={t} />}</For>
+          <BeamCard />
           <Show when={active().some((t) => t.state.is !== "compare")}><Together /></Show>
           <For each={listed()}>{(t) => <Running t={t} />}</For>
         </div>

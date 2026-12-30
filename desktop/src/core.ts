@@ -9,7 +9,7 @@ export type Step = "connecting" | "compare" | "waiting" | "asking" | "checking" 
 export type Transfer = {
   key: string; sending: boolean; peer: string | null; name: string; code: string | null; cable: boolean;
   state: { is: Step; why?: string; can_continue?: boolean; refusal?: { is: string; needed?: number; free?: number } | null };
-  total: number; done: number; files: number; files_done: number; speed: number; seconds: number; failed: [string, string][];
+  total: number; done: number; files: number; files_done: number; speed: number; seconds: number; failed: [string, string][]; started: number;
 };
 export type Device = { key: string; id: string | null; name: string; phone: boolean; address: string; near: boolean; known: boolean; /** 0 is beside this PC, 1 the other end of the house. */ far?: number; /** Close by, over Bluetooth, perhaps in no common network yet. */ heard: boolean; door?: Door | null };
 /** The way into a phone's own network. `calls`: it is meant for this PC. */

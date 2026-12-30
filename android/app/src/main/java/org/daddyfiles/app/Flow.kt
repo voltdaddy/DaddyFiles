@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -124,6 +123,11 @@ fun Transfers(onBack: () -> Unit, onDone: () -> Unit) {
 private fun One(t: Transfer) {
     // Steps that follow each other within a blink share one picture. Only what is really another picture changes over.
     val step = when (t.state) { "connecting", "waiting" -> "meet"; "compare", "done", "stopped" -> t.state; else -> "run" }
+    // Above the pictures that change, so that it goes on from the first file to the smoke at the end.
+    // One that had stopped long ago gets none before it goes on.
+    val begun = remember(t.key) { booleanArrayOf(false) }
+    if (t.cable && t.state != "compare" && t.state != "stopped") begun[0] = true
+    if (begun[0] && t.cable) Beam(t)
     AnimatedContent(step, transitionSpec = { softly() }, label = "step") { s -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { when (s) {
         "meet" -> Notice(Icons.Swap, if (t.state == "connecting") "Connecting to ${t.name}" else "Waiting for ${t.name} to accept", "${plural(t.files, "file")}, ${size(t.total)}", t.peer)
         "compare" -> Compare(t)

@@ -2,6 +2,11 @@
 
 The lines of the newest version are shown in the app before it updates.
 
+## 0.6.2
+
+- Sending through a USB cable shows a beam from the fingertips of the sender: the faster, the stronger
+- The keyboard of a search closes when you go on to send
+
 ## 0.6.1
 
 - The first page fits on small phones: Not now can be reached again

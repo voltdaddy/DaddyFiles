@@ -171,6 +171,19 @@ input::placeholder { color: var(--dim); }
 .trouble .fold form { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
 .trouble .fold > div > :last-child { padding-bottom: 14px; }
 .faster .going { width: 120px; background: var(--card); }
+/* The beam: two devices, and one canvas over them. It folds away when it is over. */
+.beam-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.4s var(--ease), margin 0.4s var(--ease), opacity 0.25s; }
+.beam-fold.gone { grid-template-rows: 0fr; margin-bottom: -14px; opacity: 0; }
+.beam { position: relative; height: 184px; min-height: 0; padding: 0; overflow: hidden; }
+.beam-fold.gone .beam { height: auto; }
+.beam canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.beam b { font-size: 13px; line-height: 17px; }
+.beam .who { position: absolute; left: 14px; top: 12px; display: flex; align-items: center; gap: 9px; }
+.beam .who .animal { width: 38px; height: 38px; }
+.beam .whom { position: absolute; right: 12px; top: 56px; width: 88px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.beam .whom .animal { width: 72px; height: 72px; }
+.beam.back .who { left: auto; right: 14px; }
+.beam.back .whom { right: auto; left: 12px; }
 .speed { display: flex; align-items: baseline; gap: 9px; color: var(--green); width: 262px; }
 .speed b { font-size: 82px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .speed span { font-size: 23px; font-weight: 600; }

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -133,6 +134,9 @@ private fun Root() {
     // An accepted transfer shows itself.
     val receiving = Model.going.filter { !it.sending && it.state in setOf("checking", "moving") }.map { it.key }
     val question = Model.asking
+    // The keyboard of a search does not follow to the next page.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(screen, question != null) { if (screen.depth > 0 || question != null) focus.clearFocus() }
     LaunchedEffect(question != null) { if (question != null && drawer.isOpen) drawer.close() }
     var shown by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(receiving) {

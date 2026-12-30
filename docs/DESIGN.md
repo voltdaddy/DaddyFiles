@@ -91,6 +91,8 @@ The other ways were worse: accessory mode may need a driver on Windows, MTP cann
   if it is there again, else any other way.
 - The address in a cable's network is another one each time, so it is not remembered for known devices.
 - Android has no way for an app to switch tethering on. The page opens the settings and notices by itself when it is on (`USB_STATE`).
+- **The beam** (`Beam.kt`, `beam.ts`) runs from the side the files come from, and its strength follows the speed. The hand and the spiral are drawn once and then
+  only moved, at most sixty times a second: drawing them anew each time cost half of the speed where the processor draws.
 - Windows prefers the phone's internet while tethering is on. An app without administrator rights cannot change that, so both apps say it.
 
 Through a router every byte crosses the air twice, on the same channel. With the phone in the next room that gave 14 MB/s where
