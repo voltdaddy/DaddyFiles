@@ -2,6 +2,11 @@
 
 The lines of the newest version are shown in the app before it updates.
 
+## 0.6.1
+
+- The first page fits on small phones: Not now can be reached again
+- Newer libraries
+
 ## 0.6.0
 
 - Updates from inside the app: Settings, Check for updates
