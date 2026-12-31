@@ -119,7 +119,7 @@ object Model {
     val asking get() = transfers.firstOrNull { it.state == "asking" && it.key !in accepted }
 
     /** What the transfers screen is about. */
-    val going get() = transfers.filter { it.state != "asking" || it.key in accepted }
+    val going get() = transfers.filter { (it.state != "asking" || it.key in accepted) && it.key !in dropped }
     val active get() = transfers.filter { !it.ended }
 
     var visible = false
@@ -258,6 +258,7 @@ object Model {
 
     private fun deliver(to: List<Device>, then: () -> Unit, cable: Boolean = false, scanned: Boolean = false, stay: Boolean = false) {
         val items = chosen.values.toList()
+        val over = finished()
         run(then = {
             chosen.clear()
             then()
@@ -275,14 +276,20 @@ object Model {
             items.filter { it.category == Category.Contacts }.takeIf { it.isNotEmpty() }?.let { add(Library.cards(app, it).path) }
             val targets = JSONArray()
             to.forEach { targets.put(JSONObject().put("name", it.name).put("address", it.address).put("id", it.id ?: JSONObject.NULL).put("cable", cable).put("scanned", scanned).put("stay", stay)) }
+            over.forEach { Core.ask("forget", "key" to it) }
             val answer = Core.ask("send", "picks" to picks, "targets" to targets)
             val left = answer.getJSONArray("left_out")
             if (left.length() > 0) scope.launch { note = "Left out: " + left.getString(0) + if (left.length() > 1) ", and ${left.length() - 1} more" else "" }
         }
     }
 
+    /** Those that ended well and were left without “Done”. When something new begins they go, or the page would count them as well. */
+    private fun finished() = transfers.filter { it.state == "done" && it.failed.isEmpty() }.map { it.key }.also { dropped += it }
+    private val dropped = mutableStateListOf<String>()
+
     fun answer(t: Transfer, yes: Boolean, always: Boolean = false) {
         if (yes && t.key !in accepted) accepted += t.key
+        if (yes) finished().forEach { tell("forget", "key" to it) }
         tellAnswer(t, yes, always)
     }
 

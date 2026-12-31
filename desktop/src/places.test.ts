@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BOX, nameLines, places } from "./places.ts";
+import { absent, BOX, nameLines, places } from "./places.ts";
 import { day, duration, plural, size } from "./words.ts";
 
 test("names take at most two lines", () => {
@@ -9,6 +9,13 @@ test("names take at most two lines", () => {
   const long = nameLines("A very long name of a device that nobody can read");
   assert.equal(long.length, 2);
   assert.ok(long.every((l) => l.length <= 17) && long[1].endsWith("..."));
+});
+
+test("an app that was installed anew is not a second device", () => {
+  const d = (name: string, near: boolean, heard = false) => ({ name, near, heard });
+  assert.deepEqual(absent([d("S25", true), d("S25", false), d("Tablet", false)]), [d("Tablet", false)]);
+  assert.deepEqual(absent([d("S25", false, true), d("S25", false)]), []);
+  assert.deepEqual(absent([d("S25", false)]), [d("S25", false)]);
 });
 
 test("nobody stands upon another, or outside", () => {

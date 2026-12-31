@@ -13,6 +13,7 @@ import { BeamCard } from "./beam-card";
 import { Icon, Round } from "./icons";
 import { Bar, Graph, Speed } from "./motion";
 import { Choice } from "./picks";
+import { absent } from "./places";
 import { Radar } from "./radar";
 import { day, duration, plural, size } from "./words";
 
@@ -133,7 +134,7 @@ function Side() {
   const about = (d: Device) => (active().some((t) => t.peer === d.id && d.id) ? "Connected now" : d.id === null ? "Typed address" : !d.near && !d.heard ? "Not here now" : d.known ? "Nearby, confirmed before" : "Nearby, new");
   const here = () => devices().filter((d) => d.near || d.heard);
   // More than fit around the middle go into a list below.
-  const others = () => [...here().slice(7), ...devices().filter((d) => !d.near && !d.heard)];
+  const others = () => [...here().slice(7), ...absent(devices())];
   return (
     <Show when={!cable()} fallback={<UsbSide />}>
     <aside>

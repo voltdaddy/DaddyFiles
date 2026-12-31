@@ -4,6 +4,15 @@
 export const BOX = { w: 118, h: 98, middle: 104 };
 
 /** At most two lines of 17 letters. Breaks at a space where there is a good one, and says so when something is missing. */
+/**
+ * Known from before and not here now. Not one with the name of somebody who is here: an app that was installed anew has a new
+ * identity, and the old one would stand beside it for ever, as if it were a second device.
+ */
+export function absent<D extends { name: string; near: boolean; heard: boolean }>(devices: D[]): D[] {
+  const here = (d: D) => d.near || d.heard;
+  return devices.filter((d) => !here(d) && !devices.some((o) => here(o) && o.name === d.name));
+}
+
 export function nameLines(name: string, wide = 17): string[] {
   const all = [...name.trim()];
   const text = (from: number, to?: number) => all.slice(from, to).join("").trim();

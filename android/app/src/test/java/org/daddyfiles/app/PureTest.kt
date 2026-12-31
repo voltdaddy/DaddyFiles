@@ -181,4 +181,15 @@ class PureTest {
         assertNull(obstacle(Method.Router, listOf(one(true, true))))
         assertNull(obstacle(Method.Direct, listOf(one(true, false))))
     }
+
+    @Test
+    fun oneDeviceIsCountedOnce() {
+        val t = Snapshot(state(transfers = """[{"key":"a","sending":true,"peer":"bb22","name":"PC","address":null,"cable":false,"state":{"is":"moving"},"code":null,"total":100,"done":25,"files":2,"files_done":1,"speed":0,"seconds":2.0,"failed":[],"started":1}]""")).transfers.single()
+        assertEquals("2 transfers", howMany(listOf(t, t.copy(key = "b", sending = false, state = "done"))))
+        assertEquals("2 devices", howMany(listOf(t, t.copy(key = "b", peer = "cc33"))))
+        // An app that was installed anew has another identity, but it is the same phone.
+        fun d(id: String, name: String, near: Boolean) = Device(id, name, true, "192.168.0.3:47820", near, true)
+        assertEquals(listOf("Tablet"), absent(listOf(d("1", "S25", true), d("2", "S25", false), d("3", "Tablet", false))).map { it.name })
+        assertEquals(listOf("2"), absent(listOf(d("2", "S25", false))).map { it.id })
+    }
 }

@@ -185,6 +185,9 @@ private fun Files(t: Transfer) {
     }
 }
 
+/** Two transfers with one device are not two devices. */
+fun howMany(all: List<Transfer>) = all.distinctBy { it.peer ?: it.name }.size.let { if (it == all.size) plural(it, "device") else plural(all.size, "transfer") }
+
 @Composable
 private fun Several(all: List<Transfer>) {
     val open = all.filter { !it.ended }
@@ -195,7 +198,7 @@ private fun Several(all: List<Transfer>) {
         val part = if (total > 0) (done.toDouble() / total).toFloat() else 0f
         Box(Modifier.fillMaxWidth(), Alignment.Center) { Ring(part, speed, if (speed > 0) "${(part * 100).toInt()}%, ${duration((total - done) / speed.toDouble())} left" else "${(part * 100).toInt()}%") }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Strong("${all.size} devices")
+            Strong(howMany(all))
             Say("${size(done)} of ${size(total)}", color = c.dim, figures = true)
         }
     }

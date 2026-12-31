@@ -143,6 +143,12 @@ fun places(keys: List<String>, far: List<Float>, width: Float, height: Float, bo
 
 private const val LAP = 11f
 
+/**
+ * Known from before and not here now. Not one with the name of somebody who is here: an app that was installed anew has a new
+ * identity, and the old one would stand beside it for ever, as if it were a second device.
+ */
+fun absent(devices: List<Device>) = devices.filter { d -> !d.here && devices.none { it.here && it.name == d.name } }
+
 @Composable
 fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().height(animateDpAsState(if (devices.size > 5) 470.dp else 410.dp, tween(260, easing = Settling), label = "tall").value), Alignment.Center) {
     val density = LocalDensity.current
@@ -250,7 +256,7 @@ fun SendTo(onBack: () -> Unit, onScan: () -> Unit, onUsb: () -> Unit, onSent: ()
     val here = devices.filter { it.here }
     // More than fit around the middle go into a list below.
     val around = here.take(9)
-    val others = here.drop(9) + devices.filter { !it.here }
+    val others = here.drop(9) + absent(devices)
     val focus = LocalFocusManager.current
     val need = rememberNeed()
     DisposableEffect(Unit) {
