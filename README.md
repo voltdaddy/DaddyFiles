@@ -43,6 +43,15 @@ Nobody has to think about networks. One presses **Receive**, the other presses *
 The devices find each other over Bluetooth and make a direct Wi-Fi link by themselves, with or without a router.
 A device that was used before needs only DaddyFiles to be open. The first page asks once for what this needs.
 
+Between two phones there is also **Scanner**, beside USB: the receiving phone shows a code, the sending one points its camera at it, and the files go there at
+once. No device has to be chosen and no numbers have to be compared. It also works between phones that do not find each other over Bluetooth.
+
+### Choosing the way
+
+Above the button for sending stands how the files go. **Auto** always takes the fastest way. **Direct** goes from one device to the other without a router, and
+**Router** over the Wi-Fi that both are in. On the direct link a PC has no internet until the files are done, unless it has a network cable; phones keep theirs.
+The app says so before. Two PCs need the same network.
+
 ### Through a USB cable
 
 Press **USB** at the top of the page for sending or receiving. The phone needs USB tethering switched on, which Android lets only you do;
@@ -53,6 +62,9 @@ which is slower than a direct Wi-Fi link. A USB 3 cable has not been tried yet. 
 
 - **Tap** shows a preview over the list: pictures, videos and music play right there. **Hold** starts selecting, then a tap selects.
   Hold and pull to select everything on the way. While selecting, holding a picture or video shows it.
+- In the preview two fingers enlarge a picture or a video, one finger moves it then, and touching a picture twice goes there and back.
+- **Search** in Files looks through every folder of the phone at once: words in any order, also from the names of the folders, and small typing mistakes are forgiven.
+- While scrolling an arrow back to the top appears, and the thin bar at the right side can be pulled.
 - Sorted by date, each day has a box at its right end that selects the whole day.
 - **Received** in the menu lists what arrived. A tap opens it with the app that Android suggests, holding shows more: open with, open in folder, share, send again, details, delete.
 - **Send to** shows the devices around you on a radar, each with its own animal. With Bluetooth allowed, near ones are near and far ones far.

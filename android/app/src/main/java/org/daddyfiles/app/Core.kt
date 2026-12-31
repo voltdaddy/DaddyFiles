@@ -2,6 +2,7 @@ package org.daddyfiles.app
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.ByteBuffer
 
 class CoreError(message: String) : Exception(message)
 
@@ -12,6 +13,9 @@ object Core {
     }
 
     private external fun call(request: String): String
+
+    /** What a code in this picture says. `light` holds the brightness of every dot, `wide` bytes for each row. */
+    external fun scan(light: ByteBuffer, width: Int, height: Int, wide: Int): String?
 
     fun ask(action: String, vararg args: Pair<String, Any?>): JSONObject {
         val request = JSONObject().put("do", action)
@@ -73,7 +77,7 @@ class Snapshot(state: JSONObject) {
 data class Transfer(
     val key: String, val sending: Boolean, val peer: String?, val name: String, val state: String, val why: String, val canContinue: Boolean, val refusal: String,
     val needed: Long, val free: Long, val code: String?, val total: Long, val done: Long, val files: Int, val filesDone: Int, val speed: Long,
-    val seconds: Double, val failed: List<Pair<String, String>>, val started: Long, val address: String?, val cable: Boolean,
+    val seconds: Double, val failed: List<Pair<String, String>>, val started: Long, val address: String?, val cable: Boolean, val stay: Boolean = false,
 ) {
     val ended get() = state == "done" || state == "stopped"
     val part get() = if (total == 0L) (if (state == "done") 1f else 0f) else (done.toDouble() / total).toFloat()
@@ -87,7 +91,7 @@ data class Transfer(
                 j.getString("key"), j.getBoolean("sending"), j.text("peer"), j.getString("name"), state.getString("is"), state.optString("why"), state.optBoolean("can_continue"),
                 refusal?.optString("is").orEmpty(), refusal?.optLong("needed") ?: 0, refusal?.optLong("free") ?: 0, j.text("code"), j.getLong("total"), j.getLong("done"),
                 j.getInt("files"), j.getInt("files_done"), j.getLong("speed"), j.getDouble("seconds"),
-                j.getJSONArray("failed").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { it.getString(0) to it.getString(1) } } }, j.getLong("started"), j.text("address"), j.optBoolean("cable"),
+                j.getJSONArray("failed").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { it.getString(0) to it.getString(1) } } }, j.getLong("started"), j.text("address"), j.optBoolean("cable"), j.optBoolean("stay"),
             )
         }
     }

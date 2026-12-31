@@ -57,6 +57,8 @@ pub struct View {
     pub address: Option<SocketAddr>,
     /// Over a USB cable. Then it does not look for a better way.
     pub cable: bool,
+    /// The sender chose the network that both are in. No other way is looked for.
+    pub stay: bool,
     pub state: State,
     /// The six digits, while the devices do not know each other.
     pub code: Option<String>,
@@ -122,7 +124,7 @@ pub struct FileView {
 impl Transfer {
     pub(crate) fn new(key: String, sending: bool, name: String) -> Arc<Self> {
         let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let view = View { key, sending, peer: None, name, address: None, cable: false, state: State::Connecting, code: None, total: 0, done: 0, files: 0, files_done: 0, speed: 0, seconds: 0.0, failed: Vec::new(), started };
+        let view = View { key, sending, peer: None, name, address: None, cable: false, stay: false, state: State::Connecting, code: None, total: 0, done: 0, files: 0, files_done: 0, speed: 0, seconds: 0.0, failed: Vec::new(), started };
         Arc::new(Transfer { inner: Mutex::new(Inner { view, names: Vec::new(), finished: Vec::new(), saved: HashMap::new(), inbox: None, marks: VecDeque::new(), since: Instant::now(), moved: 0.0 }) })
     }
 

@@ -102,7 +102,7 @@ const DirectLink = () => (
   <Show when={now.direct.is === "on" || (now.direct.is === "joining" && !step())}>
     <section class="card direct rise" classList={{ lit: now.direct.is === "on" }}>
       <Show when={now.direct.is === "on"} fallback={<><b>Connecting to {now.direct.name}</b><i class="going" /></>}>
-        <b>Directly connected to {now.direct.name}</b><p>Full speed{now.direct.megabits ? `, ${now.direct.megabits} Mbit/s` : ""}. Afterwards this PC goes back to its own Wi-Fi.</p>
+        <b>Directly connected to {now.direct.name}</b><p>Full speed{now.direct.megabits ? `, ${now.direct.megabits} Mbit/s` : ""}. {now.wired ? "" : "No internet on this PC until the files are done. "}Afterwards it goes back to its own Wi-Fi.</p>
         <button class="white" onClick={leaveDirect}>Back to my Wi-Fi now</button>
       </Show>
     </section>
@@ -237,7 +237,7 @@ const Question = (p: { t: Transfer }) => (
 const Faster = () => (
   <Switch>
     <Match when={active().length && active().every((t) => t.cable)}><p class="faster"><span class="grow"><b>Through the USB cable.</b>{oldCable() ? " This one is USB 2. A USB 3 cable is several times faster." : ""}</span></p></Match>
-    <Match when={now.direct.is === "on"}><p class="faster"><span class="grow"><b>Direct link, full speed.</b> Afterwards this PC goes back to its own Wi-Fi.</span></p></Match>
+    <Match when={now.direct.is === "on"}><p class="faster"><span class="grow"><b>Direct link, full speed.</b> {now.wired ? "" : "No internet on this PC until the files are done. "}Afterwards it goes back to its own Wi-Fi.</span></p></Match>
     <Match when={now.direct.is === "joining"}><div class="faster"><span class="grow"><b>Changing to the direct link.</b> The files go on by themselves.</span><i class="going" /></div></Match>
   </Switch>
 );
@@ -280,7 +280,9 @@ function told(t: Transfer): string {
     case "stopped":
       if (s.refusal?.is === "no_space") return `Not enough space: ${size(s.refusal.needed ?? 0)} needed, ${size(s.refusal.free ?? 0)} free`;
       return s.can_continue && t.done > 0 ? `${s.why}. ${size(t.done)} are safe, it continues from there.` : (s.why ?? "Stopped");
-    default: return `${size(t.done)} of ${size(t.total)}${s.is === "paused" ? ", paused" : t.speed > 0 ? `, ${size(t.speed)}/s, ${duration((t.total - t.done) / t.speed)} left` : ""}`;
+    default:
+      if (s.is === "moving" && !t.done && !t.speed) return `Waiting for ${t.name}`;
+      return `${size(t.done)} of ${size(t.total)}${s.is === "paused" ? ", paused" : t.speed > 0 ? `, ${size(t.speed)}/s, ${duration((t.total - t.done) / t.speed)} left` : ""}`;
   }
 }
 

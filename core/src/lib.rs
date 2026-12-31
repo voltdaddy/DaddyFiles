@@ -8,6 +8,7 @@ pub mod identity;
 pub mod link;
 pub mod node;
 mod receive;
+pub mod search;
 pub mod send;
 pub mod store;
 pub mod wire;

@@ -184,6 +184,11 @@ input::placeholder { color: var(--dim); }
 .beam .whom .animal { width: 72px; height: 72px; }
 .beam.back .who { left: auto; right: 14px; }
 .beam.back .whom { right: auto; left: 12px; }
+/* The wave of plasma over Wi-Fi. The places are those of wave-clock.ts. */
+.beam.wave { height: 212px; }
+.beam.wave canvas { pointer-events: none; }
+.beam.wave .whom { top: 94px; right: 8px; }
+.beam.wave.back .whom { right: auto; left: 8px; }
 .speed { display: flex; align-items: baseline; gap: 9px; color: var(--green); width: 262px; }
 .speed b { font-size: 82px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .speed span { font-size: 23px; font-weight: 600; }
@@ -228,6 +233,16 @@ input::placeholder { color: var(--dim); }
 .tool:hover, .tool.lit { background: var(--soft); color: var(--soft-ink); }
 .menu { position: relative; }
 .sheet { position: absolute; z-index: 5; right: 0; top: calc(100% + 6px); padding: 8px; border-radius: 20px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgb(0 0 0 / 0.2); transform-origin: 100% 0; animation: drop 0.22s var(--ease); }
+.sheet.up { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; transform-origin: 0 100%; }
+/* How the files go, right above the button for sending. */
+.how { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 14px; color: var(--dim); }
+.how .tool { font-weight: 400; margin-left: -13px; }
+.how .mind { color: var(--text); }
+.methods { width: 400px; display: flex; flex-direction: column; gap: 4px; }
+.methods .option { width: 100%; padding: 11px 14px; gap: 12px; }
+.methods .option b { font-size: 15px; }
+.methods .option em { font-style: normal; font-weight: 400; font-size: 13px; margin-left: 9px; }
+.methods .option small { line-height: 1.4; }
 @keyframes drop { from { opacity: 0; transform: scale(0.92); } }
 .option { width: 230px; padding: 8px 14px; border-radius: 14px; display: flex; align-items: center; justify-content: space-between; text-align: left; }
 .option span > * { display: block; }

@@ -66,6 +66,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The same pictures and the same plasma as on the PC.
+    sourceSets["main"].assets.directories.add(rootDir.resolve("../art").path)
     sourceSets["main"].jniLibs.directories.add(layout.buildDirectory.dir("rust").get().asFile.path)
 
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }

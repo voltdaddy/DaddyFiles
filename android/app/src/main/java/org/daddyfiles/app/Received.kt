@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -206,9 +207,12 @@ fun Received(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit) {
         val gap = if (!grid) 8.dp else if (view.columns > 4) 5.dp else 10.dp
         val dated = all[0].first.isNotEmpty()
         val clock = remember { DateFormat.getTimeFormat(context) }
-        LazyVerticalGrid(
-            GridCells.Fixed(if (grid) view.columns else 1), Modifier.weight(1f), contentPadding = PaddingValues(14.dp, if (dated) 0.dp else 14.dp, 14.dp, 24.dp + lineRoom()),
-            horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(if (view.mode == Mode.Compact) 0.dp else gap),
+        val state = rememberLazyGridState()
+        val (columns, apart) = (if (grid) view.columns else 1) to if (view.mode == Mode.Compact) 0.dp else gap
+        val rail = rememberRail(state, remember(all) { all.map { it.second.size } }, dated, columns, 40.dp, apart, 24.dp + lineRoom())
+        Railed(rail, Modifier.weight(1f), lineRoom()) { LazyVerticalGrid(
+            GridCells.Fixed(columns), Modifier.fillMaxSize(), state, PaddingValues(14.dp, if (dated) 0.dp else 14.dp, 14.dp, 24.dp + lineRoom()),
+            horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(apart),
         ) {
             all.forEach { (name, items) ->
                 if (dated) item("day $name", { GridItemSpan(maxLineSpan) }, "day") { Box(Modifier.heightIn(min = 40.dp).padding(start = 4.dp), Alignment.CenterStart) { Strong(name, Modifier.semantics { heading() }, 14.sp) } }
@@ -247,7 +251,7 @@ fun Received(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit) {
                     }
                 }
             }
-        }
+        } }
         }
         } }
     }

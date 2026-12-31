@@ -87,6 +87,8 @@ fun Transfer.left(): String = when {
     state == "checking" -> if (done > 0) "Checking what is here" else "Getting ready"
     state == "paused" -> "Paused"
     state == "reconnecting" -> "Reconnecting"
+    // It is allowed here, but the other one has not begun: perhaps somebody still compares the numbers there.
+    state == "moving" && done == 0L && speed == 0L -> "Waiting for $name"
     speed > 0 -> "${(part * 100).toInt()}%, ${duration((total - done) / speed.toDouble())} left"
     else -> "${(part * 100).toInt()}%"
 }

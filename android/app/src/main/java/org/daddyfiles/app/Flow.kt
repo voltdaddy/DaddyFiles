@@ -69,8 +69,12 @@ import kotlinx.coroutines.withContext
 
 /** A page of cards that scrolls. `last` when no bar follows below it. */
 @Composable
-fun ColumnScope.Page(last: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.weight(1f).fillMaxWidth().then(if (last) Modifier.aboveButtons() else Modifier), Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp).padding(bottom = if (last) lineRoom() else 0.dp), Arrangement.spacedBy(12.dp), content = content)
+fun ColumnScope.Page(last: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberScrollState()
+    val low = if (last) lineRoom() else 0.dp
+    Railed(rememberRail(state), Modifier.weight(1f).fillMaxWidth().then(if (last) Modifier.aboveButtons() else Modifier), low) { Box(Modifier.fillMaxSize().verticalScroll(state), Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(14.dp).padding(bottom = low), Arrangement.spacedBy(12.dp), content = content)
+    } }
 }
 
 /** All transfers that are running or wait for something. */
@@ -126,10 +130,16 @@ private fun One(t: Transfer) {
     // Above the pictures that change, so that it goes on from the first file to the smoke at the end.
     // One that had stopped long ago gets none before it goes on.
     val begun = remember(t.key) { booleanArrayOf(false) }
-    if (t.cable && t.state != "compare" && t.state != "stopped") begun[0] = true
-    if (begun[0] && t.cable) Beam(t)
+    if (t.state != "compare" && t.state != "stopped") begun[0] = true
+    if (begun[0]) if (t.cable) Beam(t) else Wave(t)
     AnimatedContent(step, transitionSpec = { softly() }, label = "step") { s -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { when (s) {
-        "meet" -> Notice(Icons.Swap, if (t.state == "connecting") "Connecting to ${t.name}" else "Waiting for ${t.name} to accept", "${plural(t.files, "file")}, ${size(t.total)}", t.peer)
+        "meet" -> Notice(Icons.Swap, if (t.state == "connecting") "Connecting to ${t.name}" else "Waiting for ${t.name} to accept", "${plural(t.files, "file")}, ${size(t.total)}", t.peer) {
+            // It was scanned, so there is nothing to compare here. The other one shows its number all the same.
+            if (t.code != null) {
+                Say("${t.name} shows the same number", color = c.dim, align = TextAlign.Center)
+                Code(t.code)
+            }
+        }
         "compare" -> Compare(t)
         "done" -> Done(t)
         "stopped" -> Stopped(t)
@@ -364,19 +374,7 @@ private fun Way(open: List<Transfer>) {
 /** What the camera app of every phone understands: the way into a Wi-Fi network. */
 @Composable
 private fun Code(s: Direct.On) {
-    val rows by produceState(emptyList<String>(), s.network, s.password) {
-        value = withContext(Dispatchers.IO) { runCatching { Core.ask("qr", "text" to "WIFI:T:WPA;S:${s.network};P:${s.password};;").getJSONArray("rows").let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList()) }
-    }
-    if (rows.isEmpty()) return
-    Box(Modifier.fillMaxWidth(), Alignment.Center) {
-        Canvas(Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp).size(190.dp).semantics { contentDescription = "Code for joining ${s.network}" }) {
-            val n = rows.size
-            // Whole dots, so that no thin lines show between them.
-            val dot = kotlin.math.floor(size.width / n)
-            val edge = (size.width - dot * n) / 2
-            rows.forEachIndexed { y, row -> row.forEachIndexed { x, on -> if (on == '#') drawRect(Color(0xFF0B2B19), Offset(edge + x * dot, edge + y * dot), Size(dot, dot)) } }
-        }
-    }
+    Box(Modifier.fillMaxWidth(), Alignment.Center) { Dots("WIFI:T:WPA;S:${s.network};P:${s.password};;", 190.dp, "Code for joining ${s.network}") }
 }
 
 /** For the rare case that the two do not find each other. Closed, because nobody should have to think about it. */
@@ -395,7 +393,7 @@ fun Trouble(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 /** Being open is all it takes: this phone makes the connection, and whoever sends comes to it. */
 @Composable
-fun Receive(onUsb: () -> Unit, onBack: () -> Unit) = Column(Modifier.fillMaxSize().background(c.body)) {
+fun Receive(onScan: () -> Unit, onUsb: () -> Unit, onBack: () -> Unit) = Column(Modifier.fillMaxSize().background(c.body)) {
     val app = LocalContext.current.applicationContext as android.app.Application
     DisposableEffect(Unit) {
         Reach.receive(app, true)
@@ -404,7 +402,7 @@ fun Receive(onUsb: () -> Unit, onBack: () -> Unit) = Column(Modifier.fillMaxSize
     val need = rememberNeed()
     val s = Direct.state
     val ready = need == null && (s is Direct.On || Direct.into != null)
-    TopBar("Receive", Icons.Back, "Back", onBack, { UsbButton(onUsb) })
+    TopBar("Receive", Icons.Back, "Back", onBack, { ScanButton(onScan); UsbButton(onUsb) })
     Page(last = true) {
         Column {
             Missing(need)

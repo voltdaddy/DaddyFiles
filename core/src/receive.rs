@@ -70,7 +70,7 @@ pub(crate) fn control(node: &Arc<Inner>, link: Arc<Link>, name: String) -> Resul
     let ended = (|| {
         if !(accepted_before(&target, &link.peer, &id, &files) || known.as_ref().is_some_and(|p| p.auto_accept)) {
             transfer.set(State::Asking);
-            if !ask(&rx)? {
+            if !ask(&rx, &transfer)? {
                 let _ = link.say(&Msg::Refuse(Refusal::Declined));
                 transfer.stop("You declined", false);
                 return Ok(End::Quiet);
@@ -127,13 +127,14 @@ fn broken(link: &Link, transfer: &Transfer, e: &std::io::Error) -> Result<End> {
     Ok(End::Quiet)
 }
 
-fn ask(rx: &Receiver<Input>) -> Result<bool> {
+fn ask(rx: &Receiver<Input>, transfer: &Transfer) -> Result<bool> {
     loop {
         match rx.recv().map_err(|_| Error::Closed)? {
             Input::Answer(yes) => return Ok(yes),
             Input::Cancel => return Ok(false),
             Input::Said(Msg::Cancel) | Input::Replaced => return Err(Error::Closed),
             Input::Lost(e) => return Err(e),
+            Input::Said(Msg::Stay) => transfer.edit(|v| v.stay = true),
             _ => {}
         }
     }
@@ -177,6 +178,7 @@ fn serve(link: &Link, transfer: &Transfer, rx: &Receiver<Input>, s: &Session) ->
             Ok(Input::Damaged(file, chunk)) => link.say(&Msg::Again { file, chunk })?,
             Ok(Input::Said(Msg::Skip { file, why })) => s.store.give_up(file, why),
             Ok(Input::Said(Msg::Pause(on))) => transfer.set(if on { State::Paused } else { State::Moving }),
+            Ok(Input::Said(Msg::Stay)) => transfer.edit(|v| v.stay = true),
             Ok(Input::Pause(on)) => link.say(&Msg::Pause(on))?,
             Ok(Input::Said(Msg::Cancel)) => {
                 s.store.discard();

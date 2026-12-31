@@ -17,7 +17,7 @@ pub fn agree(theirs: u16) -> Result<u16> {
 }
 
 /// Where the last of our kinds of messages stands.
-const LAST: u32 = 15;
+const LAST: u32 = 16;
 /// Every file is cut into pieces of this size. Only the last piece of a file is shorter.
 pub const CHUNK: u64 = 1024 * 1024;
 /// Before anyone has been trusted, this is the most memory that a stranger can make us use.
@@ -88,6 +88,8 @@ pub enum Msg {
     /// In place of an offer: this device makes a Wi-Fi network of its own, and this is the way in.
     /// Empty when it has stopped.
     Direct { network: String, password: String },
+    /// Behind an offer: the sender chose the network that both are in. Nobody makes or takes another way.
+    Stay,
 }
 
 impl Link {
@@ -199,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_newer_device_is_understood() {
-        assert_eq!(postcard::to_stdvec(&Msg::Direct { network: String::new(), password: String::new() }).unwrap()[0] as u32, LAST, "count again when a message is added");
+        assert_eq!(postcard::to_stdvec(&Msg::Stay).unwrap()[0] as u32, LAST, "count again when a message is added");
         assert_eq!((agree(VERSION).unwrap(), agree(VERSION + 7).unwrap()), (VERSION, VERSION));
         assert!(OLDEST == 0 || agree(OLDEST - 1).is_err());
         let (a, b, ..) = pair();

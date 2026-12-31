@@ -134,6 +134,7 @@ object Icons {
     val Send = icon("M12 16V5M7 9.500l5-5 5 5M5 20h14", 2.4f)
     val Receive = icon("M12 4v11M7 10.500l5 5 5-5M5 20h14", 2.4f)
     val Phone = icon("M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2")
+    val Scan = icon("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h2.600v2.600H8zM13.400 8H16v2.600h-2.600zM8 13.400h2.600V16H8zM13.400 13.400h.01M16 13.400h.01M13.400 16h.01M16 16h.01", 1.8f)
     val Pc = icon("M3 5h18v11H3zM8 20h8M12 16v4")
     val File = icon("M7 3h7l4 4v14H7zM14 3v4h4")
     val Folder = icon("M3 6h6l2 2h10v11H3z")

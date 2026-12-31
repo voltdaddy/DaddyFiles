@@ -71,7 +71,7 @@ impl Device {
         self.through(SocketAddr::from(([127, 0, 0, 1], self.node().port())))
     }
     fn through(&self, address: SocketAddr) -> Target {
-        Target { name: self.name.clone(), address, id: None, scanned: false, cable: false }
+        Target { name: self.name.clone(), address, id: None, scanned: false, cable: false, stay: false }
     }
 }
 
@@ -294,6 +294,18 @@ fn a_change_of_network_costs_only_a_moment() {
     }
     finished(t);
     assert_eq!(tree(&you.inbox()), tree(dir.path()));
+}
+
+/// Who sends chooses the way, and the other one must not look for another.
+#[test]
+fn the_chosen_network_is_known_to_both() {
+    let (a, b, c) = (Device::new("a"), Device::new("b"), Device::new("c"));
+    let dir = folder(&[("x", 3 * MB)]);
+    let sent = send(&a, &dir, vec![Target { stay: true, ..b.at() }, c.at()]);
+    sent.iter().for_each(|t| finished(t));
+    let stays = |t: &Transfer| t.view().stay;
+    assert_eq!((stays(&sent[0]), stays(&sent[1])), (true, false));
+    assert_eq!((stays(&b.node().board().all()[0]), stays(&c.node().board().all()[0])), (true, false));
 }
 
 #[test]

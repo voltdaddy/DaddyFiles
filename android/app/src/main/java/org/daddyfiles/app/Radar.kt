@@ -217,8 +217,31 @@ fun Radar(devices: List<Device>, picked: Set<String>, onPick: (Device) -> Unit) 
     }
 }
 
+/** Right above the button that was pressed: what is happening, or why it did not work. */
 @Composable
-fun SendTo(onBack: () -> Unit, onUsb: () -> Unit, onSent: () -> Unit) {
+fun Steps() {
+    val step = Reach.step
+    val last = remember { arrayOfNulls<Reach.Step>(1) }
+    if (step != null) last[0] = step
+    Coming(step != null) {
+        Row(Modifier.fillMaxWidth().background(c.soft).heightIn(min = 62.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            when (val s = last[0]) {
+                is Reach.Going -> {
+                    CircularProgressIndicator(Modifier.size(24.dp), c.softInk, 3.dp)
+                    Column(Modifier.weight(1f)) {
+                        Strong("Connecting to ${s.name}", color = c.softInk, lines = 1)
+                        if (s.hint.isNotEmpty()) Say(s.hint, size = 14.sp, color = c.softInk)
+                    }
+                }
+                is Reach.Failed -> Say(s.why, Modifier.weight(1f), color = c.bad)
+                null -> {}
+            }
+        }
+    }
+}
+
+@Composable
+fun SendTo(onBack: () -> Unit, onScan: () -> Unit, onUsb: () -> Unit, onSent: () -> Unit) {
     val context = LocalContext.current
     var picked by remember { mutableStateOf(setOf<String>()) }
     var address by rememberSaveable { mutableStateOf("") }
@@ -248,7 +271,7 @@ fun SendTo(onBack: () -> Unit, onUsb: () -> Unit, onSent: () -> Unit) {
         address = ""
     }
     Column(Modifier.fillMaxSize().background(c.body)) {
-        TopBar("Send to", Icons.Back, "Back", onBack, { UsbButton(onUsb) })
+        TopBar("Send to", Icons.Back, "Back", onBack, { ScanButton(onScan); UsbButton(onUsb) })
         Page {
             Say("${plural(chosen.size, "item")}${chosen.sumOf { it.size }.let { if (it > 0) ", " + size(it) else "" }}. Touch one or more devices.", color = c.dim, align = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Radar(around, picked, ::pick)
@@ -285,26 +308,10 @@ fun SendTo(onBack: () -> Unit, onUsb: () -> Unit, onSent: () -> Unit) {
             }
         }
         val step = Reach.step
-        val last = remember { arrayOfNulls<Reach.Step>(1) }
-        if (step != null) last[0] = step
-        // Right above the button that was pressed: what is happening, or why it did not work.
-        Coming(step != null) {
-            Row(Modifier.fillMaxWidth().background(c.soft).heightIn(min = 62.dp).padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                when (val s = last[0]) {
-                    is Reach.Going -> {
-                        CircularProgressIndicator(Modifier.size(24.dp), c.softInk, 3.dp)
-                        Column(Modifier.weight(1f)) {
-                            Strong("Connecting to ${s.name}", color = c.softInk, lines = 1)
-                            if (s.hint.isNotEmpty()) Say(s.hint, size = 14.sp, color = c.softInk)
-                        }
-                    }
-                    is Reach.Failed -> Say(s.why, Modifier.weight(1f), color = c.bad)
-                    null -> {}
-                }
-            }
-        }
+        val to = devices.filter { it.key in picked }
+        Steps()
+        if (step !is Reach.Going) MethodRow(to, chosen.sumOf { it.size })
         BottomBar {
-            val to = devices.filter { it.key in picked }
             if (step is Reach.Going) Pill("Cancel", Modifier.weight(1f), tall = 54.dp) { Reach.cancel() }
             else Pill(if (to.size > 1) "Send to ${to.size} devices" else if (to.size == 1) "Send to ${to[0].name}" else "Choose a device", Modifier.weight(1f), true, to.isNotEmpty(), Icons.Send, 54.dp) { Model.send(to, onSent) }
         }

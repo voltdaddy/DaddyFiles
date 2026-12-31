@@ -182,7 +182,7 @@ impl Shared {
 }
 
 /// Whether an address is in the network that one phone makes for others. Android always uses this one for Wi-Fi Direct.
-fn direct(ip: IpAddr) -> bool {
+pub(crate) fn direct(ip: IpAddr) -> bool {
     matches!(ip, IpAddr::V4(a) if a.octets()[..3] == [192, 168, 49])
 }
 

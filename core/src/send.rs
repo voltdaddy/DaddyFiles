@@ -30,6 +30,9 @@ pub struct Target {
     /// The user chose the USB cable. No other way is taken without being asked.
     #[serde(default)]
     pub cable: bool,
+    /// The user chose the network that both are in, so that nobody loses the internet. No faster way is looked for.
+    #[serde(default)]
+    pub stay: bool,
 }
 
 /// Kept on disk until every device has everything.
@@ -162,7 +165,9 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
             }
         }
     };
-    let address = if target.cable { target.id.and_then(|id| node.on_cable(&id)) } else { target.id.and_then(heard) }.unwrap_or(target.address);
+    let there = if target.cable { target.id.and_then(|id| node.on_cable(&id)) } else { target.id.and_then(heard) };
+    // A direct link may still be there from the last time.
+    let address = there.filter(|a| !target.stay || !crate::discover::direct(a.ip())).unwrap_or(target.address);
     let link = Arc::new(node.secure.connect(address, Duration::from_secs(5))?);
     node.track(&link);
     if target.id.is_some_and(|id| id != link.peer) {
@@ -180,6 +185,9 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
     };
     let code = compare_code(&link, &node.me.id, true)?;
     link.say(&Msg::Offer { id, files: sources.iter().map(Source::meta).collect() })?;
+    if target.stay {
+        link.say(&Msg::Stay)?;
+    }
     // Whatever an earlier connection still had to say is of no use now.
     let buttons: Vec<Input> = rx.try_iter().filter(|i| matches!(i, Input::Answer(_) | Input::Cancel | Input::Pause(_))).collect();
     buttons.into_iter().for_each(|b| drop(tx.send(b)));
@@ -188,7 +196,7 @@ fn session(node: &Arc<Inner>, file: &JobFile, index: usize, transfer: &Arc<Trans
     let known = node.peers.get(&link.peer);
     let mut confirmed = known.is_some() || target.scanned;
     transfer.list(sources.iter().map(|s| (s.path.clone(), s.size, s.folder)));
-    transfer.edit(|v| (v.peer, v.name, v.address, v.cable, v.code) = (Some(link.peer), name.clone(), Some(address), target.cable, (!confirmed).then_some(code)));
+    transfer.edit(|v| (v.peer, v.name, v.address, v.cable, v.stay, v.code) = (Some(link.peer), name.clone(), Some(address), target.cable, target.stay, known.is_none().then_some(code)));
     transfer.set(if confirmed { State::Waiting } else { State::Compare });
 
     let (mut paused, mut accepted) = (false, None);

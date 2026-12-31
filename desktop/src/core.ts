@@ -4,10 +4,11 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { batch, createEffect, createSignal } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
+import { type Method, METHODS, obstacle, WORTH } from "./method";
 
 export type Step = "connecting" | "compare" | "waiting" | "asking" | "checking" | "moving" | "paused" | "reconnecting" | "done" | "stopped";
 export type Transfer = {
-  key: string; sending: boolean; peer: string | null; name: string; code: string | null; cable: boolean;
+  key: string; sending: boolean; peer: string | null; name: string; code: string | null; cable: boolean; address: string | null; /** The sender chose the network that both are in. */ stay: boolean;
   state: { is: Step; why?: string; can_continue?: boolean; refusal?: { is: string; needed?: number; free?: number } | null };
   total: number; done: number; files: number; files_done: number; speed: number; seconds: number; failed: [string, string][]; started: number;
 };
@@ -21,10 +22,10 @@ export type Way = { id?: string; name: string; network: string; password: string
 export type Direct = { is: "off" | "joining" | "on" | "failed"; name?: string; network?: string; megabits?: number; why?: string };
 export type FileState = { name: string; size: number; finished: boolean };
 
-type Now = { ready: boolean; failure: string; id: string; name: string; target: string; addresses: string[]; devices: Device[]; peers: Peer[]; transfers: Transfer[]; direct: Direct; offers: Way[]; usb: Usb };
+type Now = { ready: boolean; failure: string; id: string; name: string; target: string; addresses: string[]; devices: Device[]; peers: Peer[]; transfers: Transfer[]; direct: Direct; offers: Way[]; usb: Usb; /** Also connected by an ordinary network cable. */ wired: boolean };
 /** A phone with USB tethering switched on. Those at the other end are not among the devices: that way is only taken by choice. */
 export type Usb = { on: boolean; megabits: number; devices: Device[] };
-export const [now, setNow] = createStore<Now>({ ready: false, failure: "", id: "", name: "", target: "", addresses: [], devices: [], peers: [], transfers: [], direct: { is: "off" }, offers: [], usb: { on: false, megabits: 0, devices: [] } });
+export const [now, setNow] = createStore<Now>({ ready: false, failure: "", id: "", name: "", target: "", addresses: [], devices: [], peers: [], transfers: [], direct: { is: "off" }, offers: [], usb: { on: false, megabits: 0, devices: [] }, wired: false });
 /** The page "Send via USB" is open. */
 export const [cable, setCable] = createSignal(false);
 const [cabled, setCabled] = createSignal("");
@@ -73,7 +74,7 @@ type Raw = {
   failure?: string; id: string; name: string; near?: { short: string; name: string; phone: boolean; far: number; door: Door | null }[]; target: string; addresses: string[]; transfers: Transfer[];
   peers: { id: string; name: string; auto_accept: boolean; address: string | null }[];
   found: { id: string; name: string; kind: string; address: string }[];
-  offers: Way[]; direct?: Direct;
+  offers: Way[]; direct?: Direct; wired: boolean;
   usb: { on: boolean; megabits: number; found: { id: string; name: string; kind: string; address: string }[] };
 };
 
@@ -104,10 +105,37 @@ function take(s: Raw) {
       setTyped(typed().filter((t) => !twice.includes(t)));
     }
     // Only what is different reaches the screen.
-    setNow(reconcile({ ready: true, failure: "", id: s.id, name: s.name, target: s.target, addresses: s.addresses, devices: all, peers: s.peers.map((p) => ({ ...p, key: p.id })), transfers: s.transfers, offers: s.offers, direct: s.direct ?? { is: "off" }, usb }, { key: "key" }));
+    setNow(reconcile({ ready: true, failure: "", id: s.id, name: s.name, target: s.target, addresses: s.addresses, devices: all, peers: s.peers.map((p) => ({ ...p, key: p.id })), transfers: s.transfers, offers: s.offers, direct: s.direct ?? { is: "off" }, usb, wired: s.wired }, { key: "key" }));
   });
   flow.speed = s.transfers.reduce((n, t) => (ended(t) ? n : n + t.speed), 0);
   flow.at = performance.now();
+  s.transfers.forEach(measure);
+}
+
+// ---- How the files go ---------------------------------------------------------
+
+/** Kept, and always written above the button for sending. */
+const [method, setMethodSignal] = createSignal<Method>("Auto");
+export { method };
+export function setMethod(m: Method) {
+  setMethodSignal(m);
+  set("method", m);
+}
+/** Bytes a second, as measured the last time over the direct link or over the router. */
+export const [paces, setPaces] = createStore<{ direct: number; router: number }>({ direct: 0, router: 0 });
+/** Which ways each transfer has taken. One that changed on the way says nothing about either. */
+const ways = new Map<string, Set<"direct" | "router">>();
+function measure(t: Transfer) {
+  if (t.cable || !t.address) return;
+  if (t.state.is === "moving" && t.speed > 0) ways.set(t.key, (ways.get(t.key) ?? new Set()).add(now.direct.is === "on" ? "direct" : "router"));
+  const took = ways.get(t.key);
+  if (t.state.is !== "done" || !took) return;
+  ways.delete(t.key);
+  if (took.size !== 1 || t.total < 100e6 || t.seconds < 0.3) return;
+  const [way] = took, speed = t.done / t.seconds;
+  // A single bad day does not count for everything.
+  setPaces(way, Math.round(paces[way] ? (paces[way] + speed) / 2 : speed));
+  set("paces", { ...paces });
 }
 
 /** Devices are known by the first half of their id, which is also what Bluetooth carries. */
@@ -118,6 +146,8 @@ export async function start() {
   getVersion().then(setVersion);
   const settings = await invoke<Record<string, unknown>>("settings");
   if (settings.theme === "light" || settings.theme === "dark") setThemeSignal(settings.theme);
+  if (METHODS.includes(settings.method as Method)) setMethodSignal(settings.method as Method);
+  if (settings.paces) setPaces(settings.paces as { direct: number; router: number });
   if (settings.picks_view) setView({ ...view(), ...(settings.picks_view as View) });
   const readPast = async () => setPast(reconcile(await invoke<Past[]>("history")));
   await listen<Raw>("state", (e) => take(e.payload));
@@ -180,17 +210,15 @@ async function until(ready: () => unknown, seconds: number, mine: () => boolean)
   return !!ready() && mine();
 }
 
-/** Below this the change costs more time than it saves. */
-const WORTH = 30e6;
 const DIRECT = /^192\.168\.49\./;
 
-/** Goes to one device that is not in our network, or has a faster way. `null`: given up, or it did not work. */
-async function way(d: Device, mine: () => boolean): Promise<string | null> {
+/** Goes to one device that is not in our network, or has a faster way. `null`: given up, or it did not work. `only`: the user wants the direct link and nothing else. */
+async function way(d: Device, mine: () => boolean, only: boolean): Promise<string | null> {
   const it = () => devices().find((x) => x.key === d.key);
   setStep({ name: d.name });
   if (!it()?.door) {
     setTimeout(() => mine() && !it()?.door && step() && !step()!.failed && setStep({ name: d.name, hint: `On ${d.name}, press Receive.` }), 2500);
-    if (!(await until(() => it()?.door || it()?.near, 90, mine))) { if (mine()) setStep({ name: d.name, failed: `${d.name} did not answer. Press Receive there, then try again.` }); return null; }
+    if (!(await until(() => it()?.door || (!only && it()?.near), 90, mine))) { if (mine()) setStep({ name: d.name, failed: `${d.name} did not answer. Press Receive there, then try again.` }); return null; }
     if (!it()?.door) return it()!.address;
   }
   const door = it()!.door!;
@@ -199,7 +227,7 @@ async function way(d: Device, mine: () => boolean): Promise<string | null> {
   if (!mine()) return null;
   if (now.direct.is !== "on") {
     // On the same Wi-Fi there is still the slower way.
-    if (it()?.near) return it()!.address;
+    if (it()?.near && !only) return it()!.address;
     setStep({ name: d.name, failed: now.direct.why ?? "The connection did not work. Bring the devices closer and try again." });
     return null;
   }
@@ -208,21 +236,32 @@ async function way(d: Device, mine: () => boolean): Promise<string | null> {
 }
 
 export async function send() {
-  const to = targets(), mine = ((n) => () => n === turn)(++turn);
+  let to = targets();
+  const mine = ((n) => () => n === turn)(++turn), how = cable() ? "Auto" : method();
   if (!picks.length || !to.length) return;
   const bytes = picks.reduce((n, f) => n + (f.size ?? 0), 0);
+  const why = obstacle(how, to);
+  if (why) return void setStep({ name: to[0].name, failed: `${why} Choose Auto.` });
+  if (how === "Router" && now.direct.is === "on") {
+    // Still in the network of a phone, from the files before.
+    setStep({ name: to[0].name, hint: "Going back to the Wi-Fi of this PC." });
+    leaveDirect();
+    const back = () => to.map((d) => devices().find((x) => x.key === d.key)).filter((d) => d?.near && !DIRECT.test(d.address)) as Device[];
+    if (!(await until(() => now.direct.is !== "on" && back().length === to.length, 30, mine))) return void (mine() && setStep({ name: to[0].name, failed: `${to[0].name} is not on the same Wi-Fi. Choose Auto.` }));
+    to = back();
+  }
   const addresses = new Map(to.map((d) => [d.key, d.address]));
   const far = to.filter((d) => !d.near), byCable = cable();
   if (far.length > 1 || (far.length && to.length > 1)) return say("Not all of them are on this Wi-Fi. Send to one phone at a time, or put them on the same Wi-Fi.");
-  const one = !byCable && to.length === 1 && (far.length || (to[0].door && bytes > WORTH)) ? to[0] : null;
+  const one = !byCable && to.length === 1 && how !== "Router" && (how === "Direct" || far.length || (to[0].door && bytes > WORTH)) ? to[0] : null;
   if (one && !one.phone) return say(`${one.name} is not on the same network as this PC.`);
   if (one) {
-    const address = await way(one, mine);
+    const address = await way(one, mine, how === "Direct");
     if (!address || !mine()) return;
     addresses.set(one.key, address);
   }
   try {
-    const answer = await ask<{ left_out: string[] }>("send", { picks: picks.map((p) => ({ path: p.path })), targets: to.map((d) => ({ name: d.name, address: addresses.get(d.key), id: d.id, cable: byCable })) });
+    const answer = await ask<{ left_out: string[] }>("send", { picks: picks.map((p) => ({ path: p.path })), targets: to.map((d) => ({ name: d.name, address: addresses.get(d.key), id: d.id, cable: byCable, stay: how === "Router" })) });
     setPicks([]);
     if (answer.left_out.length) say(`Left out: ${answer.left_out[0]}${answer.left_out.length > 1 ? `, and ${answer.left_out.length - 1} more` : ""}`);
   } catch (e) {
@@ -243,11 +282,12 @@ export function follow() {
     answeredTurn();
     if (now.direct.is === "on" || now.direct.is === "joining" || step()) return;
     const caller = devices().find((d) => d.known && d.door?.calls && !answered.has(d.door.password));
-    const offer = now.offers.find((o) => !answered.has(o.password) && now.transfers.some((t) => t.peer === o.id && !t.cable && !ended(t) && t.state.is !== "asking"));
+    const offer = now.offers.find((o) => !answered.has(o.password) && now.transfers.some((t) => t.peer === o.id && !t.cable && !t.stay && !ended(t) && t.state.is !== "asking"));
     const door = caller ? { name: caller.name, network: caller.door!.network, password: caller.door!.password } : offer && { name: offer.name, network: offer.network, password: offer.password };
     if (!door) return;
     // Once is enough for one that does not let us in.
     answered.add(door.password);
+    if (!now.wired) say(`${door.name} connects directly. This PC has no internet until the files are done.`);
     switchForNow(door);
   });
 }

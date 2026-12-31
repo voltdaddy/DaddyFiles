@@ -23,6 +23,7 @@ impl Cable {
 
 /// Asked for with every packet, but the system only now and then.
 static LAST: Mutex<Option<(Instant, Vec<Cable>)>> = Mutex::new(None);
+static WIRED: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
 const FRESH: Duration = Duration::from_millis(700);
 
 /// For tests: these are the cables, whatever the system says.
@@ -51,6 +52,32 @@ pub fn over(ip: IpAddr) -> bool {
     cables().iter().any(|c| c.reaches(ip))
 }
 
+/// Whether this computer is also connected by an ordinary network cable. Then it keeps its internet while its Wi-Fi is elsewhere.
+pub fn wired() -> bool {
+    let mut last = WIRED.lock().unwrap();
+    match *last {
+        Some((at, yes)) if at.elapsed() < Duration::from_secs(3) => yes,
+        _ => {
+            let yes = plugged();
+            *last = Some((Instant::now(), yes));
+            yes
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn plugged() -> bool {
+    false
+}
+
+/// A real network card with a way out. Those of virtual machines and VPNs only look like one.
+#[cfg(windows)]
+fn plugged() -> bool {
+    let mut yes = false;
+    adapters(|a, what| yes |= a.IfType == 6 && !a.FirstGatewayAddress.is_null() && !["ndis", "ncm", "virtual", "hyper-v", "vpn", "tap", "bluetooth"].iter().any(|n| what.contains(n)));
+    yes
+}
+
 #[cfg(not(windows))]
 fn system() -> Vec<Cable> {
     let named = |n: &str| ["rndis", "ncm", "usb"].iter().any(|p| n.starts_with(p));
@@ -64,12 +91,12 @@ fn system() -> Vec<Cable> {
         .collect()
 }
 
-/// By what the driver calls itself: the names of network cards on Windows say nothing.
+/// Every network card that is in use, with what its driver calls itself, in small letters.
 #[cfg(windows)]
-fn system() -> Vec<Cable> {
-    use windows_sys::Win32::NetworkManagement::IpHelper::{GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH};
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+fn adapters(mut look: impl FnMut(&windows_sys::Win32::NetworkManagement::IpHelper::IP_ADAPTER_ADDRESSES_LH, &str)) {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH};
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     let mut size = 32 * 1024u32;
     // Whole u64s, because the structures inside must begin at such places.
     let mut room: Vec<u64> = Vec::new();
@@ -81,10 +108,9 @@ fn system() -> Vec<Cable> {
             0 => break,
             // It has written into `size` how much it needs.
             111 => continue,
-            _ => return Vec::new(),
+            _ => return,
         }
     }
-    let mut all = Vec::new();
     let mut at = room.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
     // SAFETY: the list that Windows made in `room`, which lives until the end. It ends with null everywhere.
     unsafe {
@@ -95,10 +121,23 @@ fn system() -> Vec<Cable> {
             }
             let length = (0..256).take_while(|&i| *a.Description.add(i) != 0).count();
             let what = String::from_utf16_lossy(std::slice::from_raw_parts(a.Description, length)).to_lowercase();
-            if !what.contains("remote ndis") && !what.contains("ncm") {
-                continue;
-            }
-            let mut one = a.FirstUnicastAddress;
+            look(a, &what);
+        }
+    }
+}
+
+/// By what the driver calls itself: the names of network cards on Windows say nothing.
+#[cfg(windows)]
+fn system() -> Vec<Cable> {
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    let mut all = Vec::new();
+    adapters(|a, what| {
+        if !what.contains("remote ndis") && !what.contains("ncm") {
+            return;
+        }
+        let mut one = a.FirstUnicastAddress;
+        // SAFETY: the list belongs to `a`, which lives as long as this look at it, and ends with null.
+        unsafe {
             while let Some(u) = one.as_ref() {
                 one = u.Next;
                 let s = u.Address.lpSockaddr.cast::<SOCKADDR_IN>();
@@ -111,7 +150,7 @@ fn system() -> Vec<Cable> {
                 }
             }
         }
-    }
+    });
     all
 }
 
@@ -128,5 +167,6 @@ mod tests {
         assert!(Cable { bits: 0, ..c }.reaches([1, 1, 1, 1].into()) && !Cable { bits: 32, ..c }.reaches([10, 55, 110, 164].into()));
         // Whatever this computer has, asking for it must not fail.
         system().iter().for_each(|c| assert!(c.bits <= 32));
+        assert_eq!(wired(), wired());
     }
 }

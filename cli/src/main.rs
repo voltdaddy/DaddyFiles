@@ -112,7 +112,7 @@ fn run() -> Outcome {
     let node = Node::start(config)?;
     match &command[..] {
         "receive" => {
-            println!("Receiving on port {} into {}", node.port(), target.display());
+            println!("Receiving on port {} into {}, id {}", node.port(), target.display(), node.id());
             let mut told = std::collections::HashSet::new();
             loop {
                 for t in node.board().all() {
@@ -180,12 +180,12 @@ fn target_for(node: &Node, to: &str) -> Result<Target, String> {
     if let Ok(mut a) = to.to_socket_addrs().or_else(|_| (to, daddyfiles_core::node::PORT).to_socket_addrs())
         && let Some(address) = a.find(SocketAddr::is_ipv4)
     {
-        return Ok(Target { name: to.into(), address, id: None, scanned: false, cable: false });
+        return Ok(Target { name: to.into(), address, id: None, scanned: false, cable: false, stay: false });
     }
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end {
         if let Some(f) = node.found().into_iter().find(|f| f.name.eq_ignore_ascii_case(to)) {
-            return Ok(Target { name: f.name, address: f.address, id: Some(f.id), scanned: false, cable: false });
+            return Ok(Target { name: f.name, address: f.address, id: Some(f.id), scanned: false, cable: false, stay: false });
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -283,7 +283,7 @@ fn bench(args: &Args) -> Outcome {
         if bytes == 0 {
             continue;
         }
-        let targets = others.iter().map(|o| Target { name: o.name(), address: ([127, 0, 0, 1], o.port()).into(), id: Some(o.id()), scanned: true, cable: false }).collect();
+        let targets = others.iter().map(|o| Target { name: o.name(), address: ([127, 0, 0, 1], o.port()).into(), id: Some(o.id()), scanned: true, cable: false, stay: false }).collect();
         let start = Instant::now();
         let (sent, _) = me.send(&[Pick::from(base.join(pick))], targets)?;
         while !sent.iter().all(|t| t.view().state == State::Done) {

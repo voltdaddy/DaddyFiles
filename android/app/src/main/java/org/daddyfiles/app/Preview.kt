@@ -2,8 +2,12 @@ package org.daddyfiles.app
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -66,6 +70,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +78,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -167,15 +173,25 @@ fun Preview(items: List<Item>, first: Item, from: Offset, onClose: () -> Unit) {
     val pages = remember(first.id) { if (first.kind() == Kind.Picture || first.kind() == Kind.Video) items.filter { !it.folder && it.kind() == first.kind() } else listOf(first) }
     val pager = rememberPagerState(pages.indexOfFirst { it.id == first.id }.coerceAtLeast(0)) { pages.size }
     val at = pages[pager.currentPage.coerceIn(pages.indices)]
+    // Only the page that has come to rest can be enlarged, and the next one begins small again.
+    // Between the finger and the glide after it the pager rests for a moment too. A player that is made just then makes the glide stumble.
+    var live by remember { mutableIntStateOf(pager.currentPage) }
+    LaunchedEffect(pager.isScrollInProgress) {
+        if (pager.isScrollInProgress) return@LaunchedEffect
+        delay(90)
+        live = pager.currentPage
+    }
+    val zoom = remember(live) { Zoom(scope) }
     BoxWithConstraints(
         Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.72f * open.value.coerceIn(0f, 1f)) }.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the preview") { close() },
         Alignment.Center,
     ) {
-        Glow(at) { open.value }
+        // Changes when the pages rest: a new blur in the middle of the glide would make it stumble.
+        Glow(pages[live.coerceIn(pages.indices)]) { open.value }
         // The card is as tall as what it shows, and changes softly from one to the next.
         val shapes = remember { mutableStateMapOf<String, Float>() }
         val wide = minOf(maxWidth - 32.dp, 480.dp)
-        val tall by animateDpAsState((wide / (shapes[at.id] ?: 1f)).coerceIn(170.dp, maxHeight * 0.6f), spring(0.9f, Spring.StiffnessMediumLow), label = "tall")
+        val tall by animateDpAsState(if (zoom.on) maxHeight * 0.6f else (wide / (shapes[at.id] ?: 1f)).coerceIn(170.dp, maxHeight * 0.6f), spring(0.9f, Spring.StiffnessMediumLow), label = "tall")
         Column(
             Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth().graphicsLayer {
                 val v = open.value
@@ -191,11 +207,19 @@ fun Preview(items: List<Item>, first: Item, from: Offset, onClose: () -> Unit) {
             }.background(paper).clickable(remember { MutableInteractionSource() }, null) {},
         ) {
             Box(Modifier.fillMaxWidth()) {
-                HorizontalPager(pager, Modifier.fillMaxWidth(), beyondViewportPageCount = 0, key = { pages[it].id }) { page ->
+                HorizontalPager(pager, Modifier.fillMaxWidth(), beyondViewportPageCount = 1, key = { pages[it].id }) { page ->
                     val item = pages[page]
+                    val z = zoom.takeIf { page == live }
+                    z?.shape = shapes[item.id] ?: 0f
                     when (item.kind()) {
-                        Kind.Picture -> Box(Modifier.fillMaxWidth().height(tall).background(Color(0xFF0B0B0C)), Alignment.Center) { Picture(item) { shapes[item.id] = it } }
-                        Kind.Video -> Box(Modifier.fillMaxWidth().height(tall).background(Color.Black), Alignment.Center) { if (page == pager.settledPage && !closing) Playing(item, true) { shapes[item.id] = it } else Poster(item) { shapes[item.id] = it } }
+                        Kind.Picture -> Box(Modifier.fillMaxWidth().height(tall).background(Color(0xFF0B0B0C)).zooms(z, true), Alignment.Center) { Picture(item, z) { shapes[item.id] = it } }
+                        Kind.Video -> Box(Modifier.fillMaxWidth().height(tall).background(Color.Black).zooms(z, false), Alignment.Center) {
+                            if (page == live && !closing) Playing(item, true, z) { shapes[item.id] = it } else {
+                                Poster(item) { shapes[item.id] = it }
+                                // The same as when it plays, so that nothing appears or goes when it begins.
+                                Times(0L, item.seconds * 1000L, Modifier.align(Alignment.BottomCenter)) {}
+                            }
+                        }
                         Kind.Sound -> if (!closing) Playing(item, false)
                         Kind.Info -> Details(item)
                     }
@@ -254,39 +278,63 @@ private fun Glow(item: Item, there: () -> Float) {
 }
 
 @Composable
-private fun Poster(item: Item, onShape: (Float) -> Unit = {}) {
+private fun Poster(item: Item, fits: (Float) -> Boolean = { true }, onShape: (Float) -> Unit = {}) {
     val context = LocalContext.current
     val small by produceState(Library.ready(item), item.id) { if (value == null) value = withContext(Dispatchers.IO) { Library.picture(context, item) } }
-    LaunchedEffect(small) { small?.let { onShape(it.width.toFloat() / it.height) } }
-    small?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    val seen = small?.takeIf { fits(it.width.toFloat() / it.height) }
+    LaunchedEffect(seen) { seen?.let { onShape(it.width.toFloat() / it.height) } }
+    seen?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
 }
 
-/** First what is there already, then sharp. */
+/** More than the card can show at first, and less than what the graphics of some phones cannot hold. */
+private const val SHARP = 1800
+private const val FINE = 4096
+
+private fun alike(a: Float, b: Float) = a / b in 0.92f..1.09f
+
+/** First what is there already, then sharp, and when it is enlarged as fine as it is. */
 @Composable
-private fun Picture(item: Item, onShape: (Float) -> Unit) {
+private fun Picture(item: Item, zoom: Zoom?, onShape: (Float) -> Unit) {
     val context = LocalContext.current
-    val sharp by produceState<Bitmap?>(null, item.id) { value = withContext(Dispatchers.IO) { decode(context, item) } }
+    // How the picture really is: the beginning of the file tells it long before all of it is read. Zero when it cannot be read.
+    var real by remember(item.id) { mutableStateOf<Size?>(null) }
+    val sharp by produceState<Bitmap?>(null, item.id) {
+        value = withContext(Dispatchers.IO) { decode(context, item, SHARP) { real = it } }
+        val made = value ?: return@produceState run { if (real == null) real = Size.Zero }
+        // The small picture lies the other way, so it is from before the photo was turned. Everywhere else it is wrong as well.
+        val shape = made.width.toFloat() / made.height
+        // The beginning of some files says it the other way round. What was read is right.
+        real?.let { if (it != Size.Zero && !alike(it.width / it.height, shape)) real = Size(it.height, it.width) }
+        if (Library.ready(item)?.let { alike(it.width.toFloat() / it.height, shape) } == false) withContext(Dispatchers.IO) { decode(context, item, 320) {} }?.let { Library.renew(item, it) }
+    }
     val seen = remember(item.id) { Animatable(0f) }
     LaunchedEffect(sharp != null) { if (sharp != null) seen.animateTo(1f, tween(180)) }
-    Poster(item, onShape)
+    LaunchedEffect(real) { real?.let { if (it != Size.Zero) onShape(it.width / it.height) } }
     LaunchedEffect(sharp) { sharp?.let { onShape(it.width.toFloat() / it.height) } }
-    sharp?.let { b -> Image(remember(b) { b.asImageBitmap() }, item.name, Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }, contentScale = ContentScale.Fit) }
+    // Only below the sharp one until that is there, and only if it is the same picture the same way up.
+    val r = real
+    if (r != null && seen.value < 1f) Poster(item, { r == Size.Zero || alike(it, r.width / r.height) }) { if (r == Size.Zero) onShape(it) }
+    val near = zoom?.on == true && r != null && r.maxDimension > SHARP
+    val fine by produceState<Bitmap?>(null, item.id, near) { if (near && value == null) value = withContext(Dispatchers.IO) { decode(context, item, FINE) {} } }
+    (fine ?: sharp)?.let { b -> Image(remember(b) { b.asImageBitmap() }, item.name, Modifier.fillMaxSize().follows(zoom).graphicsLayer { alpha = seen.value }, contentScale = ContentScale.Fit) }
 }
 
-private fun decode(context: Context, item: Item): Bitmap? = runCatching {
+private fun decode(context: Context, item: Item, largest: Int, onSize: (Size) -> Unit): Bitmap? = runCatching {
     ImageDecoder.decodeBitmap(if (item.uri != null) ImageDecoder.createSource(context.contentResolver, item.uri) else ImageDecoder.createSource(File(item.path))) { decoder, info, _ ->
         // Never larger than the card can show: a photo of 200 megapixels would fill the memory.
         val most = maxOf(info.size.width, info.size.height)
-        if (most > 1800) decoder.setTargetSize((info.size.width * 1800L / most).toInt().coerceAtLeast(1), (info.size.height * 1800L / most).toInt().coerceAtLeast(1))
+        onSize(Size(info.size.width.toFloat(), info.size.height.toFloat()))
+        if (most > largest) decoder.setTargetSize((info.size.width * largest.toLong() / most).toInt().coerceAtLeast(1), (info.size.height * largest.toLong() / most).toInt().coerceAtLeast(1))
     }
 }.getOrNull()
 
 @Composable
-private fun Playing(item: Item, video: Boolean, onShape: (Float) -> Unit = {}) {
+private fun Playing(item: Item, video: Boolean, zoom: Zoom? = null, onShape: (Float) -> Unit = {}) {
     val context = LocalContext.current
     var shape by remember { mutableFloatStateOf(0f) }
     var running by remember { mutableStateOf(false) }
-    var waiting by remember { mutableStateOf(true) }
+    // Paused by a touch or at its end, and not only waiting for the first picture.
+    var resting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
     var length by remember { mutableLongStateOf(item.seconds * 1000L) }
@@ -310,8 +358,10 @@ private fun Playing(item: Item, video: Boolean, onShape: (Float) -> Unit = {}) {
                         running = isPlaying
                     }
                     override fun onPlaybackStateChanged(state: Int) {
-                        waiting = state == Player.STATE_BUFFERING
                         if (state == Player.STATE_READY && duration > 0) length = duration
+                    }
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        resting = !player.playWhenReady || player.playbackState == Player.STATE_ENDED
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         problem = true
@@ -348,19 +398,31 @@ private fun Playing(item: Item, video: Boolean, onShape: (Float) -> Unit = {}) {
     if (video) {
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (running) "Pause" else "Play") { press() }, Alignment.Center) {
             // There from the start: without a surface the decoder does not begin, and only a decoder that has begun tells the shape.
-            BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize().follows(zoom), Alignment.Center) {
                 val wide = shape > maxWidth / maxHeight
                 AndroidView({ TextureView(it).also(player::setVideoTextureView) }, if (shape <= 0) Modifier.fillMaxSize() else (if (wide) Modifier.fillMaxWidth() else Modifier.fillMaxHeight()).aspectRatio(shape, !wide))
             }
-            if (!shown) Poster(item)
-            if (!running) Box(Modifier.size(68.dp).clip(CircleShape).background(Color(0x99000000)), Alignment.Center) {
-                if (waiting) CircularProgressIndicator(Modifier.size(30.dp), Color.White, 3.dp) else Sign(Icons.Play, 34.dp, Color.White, "Play")
+            // The first picture comes before the player has its shape, stretched over everything. So all of it stays covered until both are there.
+            var covered by remember { mutableStateOf(true) }
+            LaunchedEffect(shown) {
+                if (!shown) return@LaunchedEffect
+                repeat(2) { withFrameNanos {} }
+                covered = false
             }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000)).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Chat(clock((at / 1000).toInt()), size = 12.sp, color = Color.White, figures = true)
-                Seek(at, length, Modifier.weight(1f), Color.White, Color(0x55FFFFFF)) { player.seekTo(it); at = it }
-                Chat(clock((length / 1000).toInt()), size = 12.sp, color = Color.White, figures = true)
+            // The small picture is from somewhere in the middle, so it gives way softly to the beginning.
+            AnimatedVisibility(covered, enter = EnterTransition.None, exit = fadeOut(tween(180))) { Box(Modifier.fillMaxSize().background(Color.Black)) { Poster(item) } }
+            // Most videos begin at once. A circle that is there for a blink looks like a fault.
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(running, resting) {
+                slow = false
+                if (running || resting) return@LaunchedEffect
+                delay(700)
+                slow = true
             }
+            AnimatedVisibility(!running && (resting || slow), enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) { Box(Modifier.size(68.dp).clip(CircleShape).background(Color(0x99000000)), Alignment.Center) {
+                if (!resting && slow) CircularProgressIndicator(Modifier.size(30.dp), Color.White, 3.dp) else Sign(Icons.Play, 34.dp, Color.White, "Play")
+            } }
+            Times(at, length, Modifier.align(Alignment.BottomCenter)) { player.seekTo(it); at = it }
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 30.dp, bottom = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
@@ -386,6 +448,14 @@ private fun Playing(item: Item, video: Boolean, onShape: (Float) -> Unit = {}) {
             Box(Modifier.size(64.dp).clip(CircleShape).background(c.green).clickable(role = Role.Button) { press() }, Alignment.Center) { Sign(if (running) Icons.Pause else Icons.Play, 30.dp, c.onGreen, if (running) "Pause" else "Play") }
         }
     }
+}
+
+/** How far a video is, at its lower edge. */
+@Composable
+private fun Times(at: Long, length: Long, modifier: Modifier, onSeek: (Long) -> Unit) = Row(modifier.fillMaxWidth().background(Color(0x80000000)).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Chat(clock((at / 1000).toInt()), size = 12.sp, color = Color.White, figures = true)
+    Seek(at, length, Modifier.weight(1f), Color.White, Color(0x55FFFFFF), onSeek)
+    Chat(clock((length / 1000).toInt()), size = 12.sp, color = Color.White, figures = true)
 }
 
 /** Where the playing is. Touch or drag to go elsewhere. */

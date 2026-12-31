@@ -84,4 +84,101 @@ class PureTest {
     fun aReportSaysNothingAboutFiles() {
         assertEquals("open failed: (a path): denied\n at org.x.Y", Report.plain("open failed: /storage/emulated/0/Download/my tax.pdf: denied\n at org.x.Y"))
     }
+
+    @Test
+    fun aListKnowsWhereItsRowsAre() {
+        for (headed in listOf(true, false)) for (columns in 1..6) {
+            val sizes = listOf(1, 7, 12, 30, 5)
+            val rows = Rows(sizes, headed, columns)
+            // The same, counted one after the other.
+            var (y, index) = 0f to 0
+            for (n in sizes) {
+                if (headed) {
+                    assertEquals(y, rows.place(index, 50f, 100f), 0.01f)
+                    assertEquals(index to 20f, rows.find(y + 20, 50f, 100f))
+                    assertTrue(rows.isHead(index))
+                    index++
+                    y += 50
+                }
+                for (i in 0 until n) {
+                    val row = y + i / columns * 100
+                    assertEquals(row, rows.place(index + i, 50f, 100f), 0.01f)
+                    if (i % columns == 0) assertEquals(index + i to 30f, rows.find(row + 30, 50f, 100f))
+                    assertFalse(rows.isHead(index + i))
+                }
+                index += n
+                y += (n + columns - 1) / columns * 100
+            }
+            assertEquals(y, rows.long(50f, 100f), 0.01f)
+        }
+        assertEquals(0 to 0f, Rows(emptyList(), true, 3).find(80f, 50f, 100f))
+        assertEquals(0f, Rows(emptyList(), true, 3).place(4, 50f, 100f), 0f)
+    }
+
+    @Test
+    fun aCodeSaysWhoAndWhere() {
+        val id = "0123456789abcdef".repeat(4)
+        val a = Invite(id, "Rafi's \"phone\"; a:b, c\\d", "DIRECT-DF-AB2C", "abcdefghjk", 5180)
+        assertTrue(a.text().startsWith("WIFI:T:WPA;S:DIRECT-DF-AB2C;P:abcdefghjk;DF:"))
+        assertEquals(a, Invite.read(a.text()))
+        val b = Invite(id, "S25", address = "192.168.0.7:47820")
+        assertEquals(b, Invite.read(b.text()))
+        for (other in listOf(
+            "", "https://example.com/x;y:z", "WIFI:T:WPA;S:Home;P:12345678;;", "WIFI:T:WPA;S:Home;P:12345678;DF:$id,5180,X;;", "WIFI:T:WPA;S:DIRECT-DF-AB2C;P:short;DF:$id,5180,X;;",
+            "DF:$id,example.com,X;;", "DF:12,192.168.0.7,X;;", "DF:$id,192.168.0.7, ;;", "DF:$id",
+        )) assertNull(other, Invite.read(other))
+    }
+
+    private fun WaveClock.run(f: Force, seconds: Float, speed: Long = 70_000_000) = repeat((seconds * 60).toInt()) { step(1 / 60f, f, speed) }
+
+    @Test
+    fun theWaveGathersFiresRestsAndEnds() {
+        val b = WaveClock()
+        b.run(Force.Gather, 5f)
+        assertTrue(b.shot < 0 && b.ball > 12 && b.push < -5)
+        b.run(Force.Fire, 2f)
+        assertTrue(b.shot > 0 && abs(b.tip(360f) - (360 - 88)) < 2)
+        // While it rests nothing flies, and the strength stays in the hands.
+        b.run(Force.Rest, 30f)
+        assertTrue(b.shot < 0 && b.ball > 25 && b.arcs > 0.9f && !b.still(Force.Rest))
+        b.run(Force.Fire, 2f)
+        b.run(Force.Done, 5f)
+        assertTrue(b.still(Force.Done) && b.ball < 0.1f)
+        val c = WaveClock()
+        c.run(Force.Fire, 2f)
+        c.run(Force.Lost, 1.5f)
+        assertTrue(c.still(Force.Lost))
+    }
+
+    @Test
+    fun aFastWaveRunsFasterAndShakesMore() {
+        val (slow, fast) = listOf(5_000_000L, 90_000_000L).map { speed ->
+            val b = WaveClock()
+            b.run(Force.Fire, 3f, speed)
+            val from = b.flow
+            var shake = 0f
+            repeat(60) { b.step(1 / 60f, Force.Fire, speed); shake = maxOf(shake, abs(b.shake)) }
+            b.flow - from to shake
+        }
+        assertTrue("$slow $fast", fast.first > slow.first * 6 && fast.second > slow.second * 8 && slow.second < 0.6f)
+    }
+
+    @Test
+    fun theWayIsSaidBeforeItIsTaken() {
+        val door = Door("DIRECT-DF-AB2C", "abcdefghjk", 5180)
+        fun one(phone: Boolean, near: Boolean, open: Boolean = false) = Device("a", if (phone) "S25" else "Work PC", phone, "192.168.0.3:47820", near, true, Heard("a", "x", phone, 0f, door.takeIf { open }))
+        val big = 2_000_000_000L
+        assertNull(routeOf(Method.Auto, emptyList(), big))
+        assertEquals(Route.Direct, routeOf(Method.Auto, listOf(one(true, true, true)), big))
+        assertEquals(Route.Router, routeOf(Method.Auto, listOf(one(true, true, true)), 1_000_000))
+        assertEquals(Route.Direct, routeOf(Method.Auto, listOf(one(false, false)), 1_000_000))
+        assertEquals(Route.Either, routeOf(Method.Auto, listOf(one(false, true)), big))
+        assertEquals(Route.Router, routeOf(Method.Router, listOf(one(false, true)), big))
+        // Only a PC loses the internet, and only on the direct link.
+        assertTrue(internetOf(Route.Direct, listOf(one(false, true))).startsWith("Work PC has no internet until"))
+        for ((r, p) in listOf(Route.Direct to true, Route.Router to false, Route.Either to true)) assertEquals("Everybody keeps the internet.", internetOf(r, listOf(one(p, true))))
+        assertEquals("S25 is not on the same Wi-Fi.", obstacle(Method.Router, listOf(one(true, false))))
+        assertNull(obstacle(Method.Router, listOf(one(true, true))))
+        assertNull(obstacle(Method.Direct, listOf(one(true, false))))
+    }
 }

@@ -33,7 +33,7 @@ fn stops_without_the_cable_and_goes_on_by_another_way() {
     let mut data = vec![0; 400 << 20];
     blake3::Hasher::new().finalize_xof().fill(&mut data);
     fs::write(dir.path().join("film"), &data).unwrap();
-    let to = Target { name: "pc".into(), address: ([127, 0, 0, 1], pc.port()).into(), id: None, scanned: false, cable: true };
+    let to = Target { name: "pc".into(), address: ([127, 0, 0, 1], pc.port()).into(), id: None, scanned: false, cable: true, stay: false };
     let (started, _) = phone.send(&[Pick::from(dir.path().join("film"))], vec![to]).unwrap();
     let t: &Transfer = &started[0];
     let yes = |n: &Node| n.board().all().iter().filter(|t| matches!(t.view().state, State::Asking | State::Compare)).for_each(|t| drop(t.answer(true)));

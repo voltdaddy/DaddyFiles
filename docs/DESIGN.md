@@ -65,6 +65,11 @@ The devices make the way to each other by themselves. The user only chooses whom
   With a PC always the phone, and when it sends, as a hotspot of the app: that sends three times as fast from an S25 as Wi-Fi Direct (70 against 20 MB/s). When one phone sends to several, the sender.
 - **The way in** is also called out over Bluetooth: the end of the network's name, its password and channel, and whom it is meant for.
   Android lets an app into a Wi-Fi Direct network whose name and password it knows without asking anybody.
+- **The channel** is the one of the router that the phone is connected to. Left to itself Android takes any, and a phone on two channels at once
+  jumps between them: 31 to 37 MB/s instead of 81 to 87 (S25, 1 January 2027). Where that channel is not allowed, any other of 5 GHz.
+- **By choice** (`Method.kt`, `method.ts`): Auto, Direct or Router. With Router the sender says `Stay` behind its offer, and then nobody makes or takes
+  another way for these files; older versions pass over that word. Wi-Fi Direct and the hotspot are not offered separately, because a wrong choice between
+  them costs three quarters of the speed. Bluetooth carries no files: it manages about 0.2 MB/s. Times are only shown once that way has been measured here.
 - **On the same Wi-Fi** the files start at once. When more than 12 seconds are left, one side makes a network, tells the other over the
   encrypted line, and the running files change over. Of two addresses of a device the one in the direct network always wins (`discover.rs`).
 - **Afterwards** every link ends by itself, and a PC goes back to its own Wi-Fi.
@@ -78,6 +83,32 @@ cannot send any, because the devices prove their keys to each other.
 - A running transfer changes over by the same means as after an error: it connects again and goes on.
 - A busy radio does not find a new network, so the files rest for the moment of the change.
 - While the PC is in the link, Windows must not look for other networks. That alone more than doubled the speed.
+
+### The wave
+
+One transfer alone over Wi-Fi shows two hands and a wave of plasma to the other device (`Wave.kt`; `wave-clock.ts`, `wave.ts`), several at once show none.
+A clockwork without anything to draw with says where everything is, is the same in both apps and has tests. The width of the wave, the speed of its current
+and the trembling of the hands follow the speed of the files. While paused nothing flies, and a ball with lightning stays between the palms.
+
+- **The plasma** is one text for both, `art/plasma.glsl`: GLSL in WebGL on the PC, AGSL in a `RuntimeShader` on the phone. It is drawn with 1.6 dots for each dp
+  and made larger, because it is soft anyway: a quarter of the work on a phone.
+- **The files come first.** Before Android 13, without WebGL, and where 45 pictures come late, the same shapes are drawn plainly instead.
+- The hands (`art/hands.webp`, and `hands-lit.webp` in the light of what they hold) were made with an image generator for this app.
+
+### Scanner
+
+The code on the screen of a receiving phone (`Invite` in `Scan.kt`) is an ordinary Wi-Fi code with one more field, `DF:<id>,<channel>,<name>`, which other
+cameras pass over. So it says how to get in and also who is there. The sender goes into the network and accepts no other device than the one with that id,
+which nobody can imitate without its key. That is why no numbers are compared (`Target.scanned`); the receiver still has to accept. When the phone can make no
+network, the code has only the id and the address on the same Wi-Fi.
+
+The pictures of the camera go to `rqrr` in Rust, straight from the memory of the camera, and are not kept.
+
+### Search
+
+`search.rs` reads the names of everything below a folder with eight threads and keeps them in memory, once more each time a search begins. An answer then
+needs the disk only for the size and date of what is shown. Every word must be in the name or in the names of the folders around it, at least one in the name
+itself. The order: the name itself, its beginning, the beginning of a word in it, anywhere; the newer first. Only when nothing fits, one or two wrong letters are allowed.
 
 ### USB cable
 

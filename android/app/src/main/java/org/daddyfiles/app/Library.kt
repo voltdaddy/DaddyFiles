@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import android.system.Os
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 
@@ -43,6 +44,8 @@ fun granted(context: Context, permission: String) = context.checkSelfPermission(
 data class Item(
     val id: String, val category: Category, val name: String, val size: Long, val modified: Long, val seconds: Int = 0,
     val path: String = "", val uri: Uri? = null, val folder: Boolean = false, val note: String = "", val parts: List<String> = emptyList(),
+    /** Only for what a search has found: the folder that it lies in. */
+    val place: String = "",
 )
 
 object Library {
@@ -91,6 +94,21 @@ object Library {
     private fun files(folder: File): List<Item> = folder.listFiles().orEmpty().filter { !it.name.startsWith(".") }.map { f ->
         val inside = if (f.isDirectory) f.list()?.count { !it.startsWith(".") } ?: 0 else 0
         Item("file" + f.path, Category.Files, f.name, if (f.isDirectory) 0 else f.length(), f.lastModified(), path = f.path, folder = f.isDirectory, note = if (f.isDirectory) plural(inside, "item") else "")
+    }
+
+    /** Reads the names of all files, so that a search answers at once. New files since the last time are found after this. */
+    fun lookThrough() {
+        Core.ask("search_look", "folder" to root.path)
+    }
+
+    /** What fits these words anywhere on the phone, the best first, and how many there are in all. */
+    fun search(words: String): Pair<List<Item>, Int> {
+        val got = Core.ask("search", "folder" to root.path, "words" to words, "most" to 1000)
+        return got.getJSONArray("hits").objects().map { h ->
+            val (path, folder) = h.getString("path") to h.getBoolean("folder")
+            val around = File(path).parentFile?.toRelativeString(root).orEmpty().split('/').filter { it.isNotEmpty() }
+            Item("file$path", Category.Files, h.getString("name"), h.getLong("size"), h.getLong("modified"), path = path, folder = folder, note = if (folder) plural(h.getInt("inside"), "item") else "", place = if (around.isEmpty()) "Phone" else around.takeLast(2).joinToString("/"))
+        } to got.getInt("count")
     }
 
     /**
@@ -156,6 +174,15 @@ object Library {
     }
 
     fun ready(item: Item): Bitmap? = pictures.get(item.id)
+
+    /** Those whose small picture was made anew. */
+    val renewed = mutableStateMapOf<String, Int>()
+
+    /** Android keeps small pictures, now and then also of how a photo lay before it was turned. */
+    fun renew(item: Item, small: Bitmap) {
+        pictures.put(item.id, small)
+        renewed[item.id] = (renewed[item.id] ?: 0) + 1
+    }
 
     fun picture(context: Context, item: Item): Bitmap? = ready(item) ?: runCatching {
         when (item.category) {

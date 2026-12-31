@@ -67,6 +67,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -122,7 +124,10 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
     // Every category and folder that was seen stays ready, so going back to it is instant. Read again quietly meanwhile.
     val (lists, sheets) = Seen.lists to Seen.sheets
     val keep = rememberSaveableStateHolder()
-    val spot = Spot(category, folder)
+    // Among the files a word is looked for in all folders at once.
+    val finding = category == Category.Files && word.isNotBlank()
+    val home = Spot(category, folder)
+    val spot = if (finding) Spot(category, FOUND) else home
     var allowed by remember { mutableStateOf(category.allowed(context)) }
     var turn by remember { mutableIntStateOf(0) }
     // Coming back from the settings, or from another app that made new files.
@@ -136,12 +141,12 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
     val touched = remember { floatArrayOf(0f, 0f) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(category, folder, turn) {
-        val old = lists[spot.place]
+        val old = lists[home.place]
         // What is known already is shown at once, and looked through again only when the movement is over.
         if (old != null) delay(450)
         allowed = category.allowed(context)
         if (!allowed) return@LaunchedEffect
-        withContext(limited) { runCatching { Library.load(context, category, File(folder)) }.getOrDefault(emptyList()).takeIf { it != old } }?.let { lists[spot.place] = it }
+        withContext(limited) { runCatching { Library.load(context, category, File(folder)) }.getOrDefault(emptyList()).takeIf { it != old } }?.let { lists[home.place] = it }
         if (category == Category.Apps) systemCount = withContext(limited) { Library.countSystemApps(context) }
     }
     LaunchedEffect(category, systemOpen) {
@@ -152,8 +157,8 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
 
     fun open(c: Category) {
         // What was found with a word is not the whole list, so that is made again behind the scenes.
-        if (word.isNotBlank()) lists[spot.place]?.let { all ->
-            val (place, v) = spot.place to view
+        if (word.isNotBlank() && !finding) lists[home.place]?.let { all ->
+            val (place, v) = home.place to view
             scope.launch { sheets[place] = withContext(Dispatchers.Default) { arrange(all, null, v, "", emptyList()) } }
         }
         category = c
@@ -163,6 +168,9 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
     }
     // It stays below the other screens, where the back button is not meant for it.
     LaunchedEffect(front) { if (!front) looking = null }
+    // The preview has the whole screen, without the keyboard of the search.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(looking != null) { if (looking != null) focus.clearFocus() }
     BackHandler(front && chosen.isNotEmpty() && !searching) { chosen.clear() }
     BackHandler(front && searching) {
         searching = false
@@ -171,20 +179,45 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
     BackHandler(front && !searching && category == Category.Files && folder != Library.root.path) { folder = File(folder).parent ?: Library.root.path }
 
     // Sorting ten thousand pictures takes longer than a frame, so it never happens on the thread that draws.
-    val list = lists[spot.place]
+    val list = lists[home.place]
     val more = system.takeIf { category == Category.Apps && systemOpen }
-    LaunchedEffect(spot.place, list, more, view.by, view.down, word) {
+    val own = if (category == Category.Files) "" else word
+    LaunchedEffect(home.place, list, more, view.by, view.down, own) {
         if (list == null) return@LaunchedEffect
-        val made = listOf(System.identityHashCode(list), System.identityHashCode(more), view.by, view.down, word, LocalDate.now())
-        if (sheets[spot.place]?.made == made) return@LaunchedEffect
-        val sheet = withContext(Dispatchers.Default) { arrange(list, more, view, word, made) }
-        if (sheets.size > 40) sheets.keys.filter { it != spot.place }.forEach { sheets.remove(it); lists.remove(it) }
-        sheets[spot.place] = sheet
+        val made = listOf(System.identityHashCode(list), System.identityHashCode(more), view.by, view.down, own, LocalDate.now())
+        if (sheets[home.place]?.made == made) return@LaunchedEffect
+        val sheet = withContext(Dispatchers.Default) { arrange(list, more, view, own, made) }
+        if (sheets.size > 40) sheets.keys.filter { it != home.place }.forEach { sheets.remove(it); lists.remove(it) }
+        sheets[home.place] = sheet
+    }
+    // The names of all files are read while somebody looks at the first folder, and again whenever a search begins.
+    var names by remember { mutableIntStateOf(0) }
+    LaunchedEffect(category == Category.Files, searching, allowed) {
+        if (category != Category.Files || !allowed || (!searching && names > 0)) return@LaunchedEffect
+        if (searching) sheets.remove(FOUND) else {
+            delay(700)
+            while (!Touches.calm) delay(120)
+        }
+        withContext(limited) { runCatching { Library.lookThrough() } }
+        names++
+    }
+    LaunchedEffect(finding, word, names) {
+        if (!finding) return@LaunchedEffect
+        // Letters that follow each other quickly are looked for together.
+        delay(35)
+        val (items, count) = withContext(Dispatchers.IO) { runCatching { Library.search(word) }.getOrDefault(emptyList<Item>() to 0) }
+        if (sheets[FOUND]?.all != items) sheets[FOUND] = Sheet(listOf(word), listOf((if (count > items.size) "The best ${items.size} of $count" else "$count found") to items), emptyList(), items)
     }
     val shown = sheets[spot.place]?.all.orEmpty()
     // The same ones every time, so that the pages see that nothing is new for them.
     val look = remember { { i: Item -> looking = i } }
-    val into = remember { { f: String -> folder = f } }
+    val into = remember {
+        { f: String ->
+            folder = f
+            searching = false
+            word = ""
+        }
+    }
     val again = remember { { turn++; Unit } }
     val systemApps = remember(systemCount, systemOpen, system == null) { SystemApps(systemCount, systemOpen, systemOpen && system == null) { systemOpen = !systemOpen } }
     // The other categories get ready while nobody waits for them.
@@ -231,7 +264,7 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
             },
         ) { Categories(category, ::open) }
         RunningStrip(onTransfers)
-        Tools(category.one, category.many, category.timed, category != Category.Contacts, category == Category.Apps, view, { Model.setView(category, it) }, if (allowed && sheets[spot.place] == null) -1 else shown.size, searching, word, { word = it }, { searching = it; if (!it) word = "" }) {
+        Tools(category.one, category.many, category.timed, category != Category.Contacts, category == Category.Apps, view, { Model.setView(category, it) }, if (allowed && sheets[spot.place] == null) -1 else shown.size, searching, word, { word = it }, { searching = it; if (!it) word = "" }, if (category == Category.Files) "Search all files" else "Search ${category.many}") {
             val all by remember(shown) { derivedStateOf { shown.isNotEmpty() && shown.all { it.id in Model.chosen } } }
             Row(
                 Modifier.clip(CircleShape).clickable(role = Role.Checkbox) { if (all) shown.forEach { Model.chosen.remove(it.id) } else Model.choose(shown.filter { it.id !in Model.chosen }) }
@@ -248,8 +281,9 @@ fun Home(front: Boolean, onMenu: () -> Unit, onSend: () -> Unit, onReceive: () -
             if (k != Category.Files) keep.SaveableStateProvider(k.name) { Shelf(Spot(k, ""), front, open, said, systemApps.takeIf { k == Category.Apps }, look, into, again) }
             // Among the files, a folder comes out of the one it lies in.
             else AnimatedContent(
-                folder, Modifier.fillMaxSize(), label = "folder",
+                if (finding) FOUND else folder, Modifier.fillMaxSize(), label = "folder",
                 transitionSpec = {
+                    if (targetState == FOUND || initialState == FOUND) return@AnimatedContent fadeIn(tween(160)) togetherWith fadeOut(tween(110))
                     val way = if (targetState.length > initialState.length) 1 else -1
                     (slideInHorizontally(tween(230, easing = Settling)) { it / 5 * way } + fadeIn(tween(160))) togetherWith (slideOutHorizontally(tween(230, easing = Settling)) { -it / 5 * way } + fadeOut(tween(140)))
                 },
@@ -272,7 +306,7 @@ private fun Shelf(s: Spot, front: Boolean, open: Boolean, word: String, system: 
     val sheet = Seen.sheets[s.place]
     val there by animateFloatAsState(if (open && sheet == null) 0f else 1f, tween(160), label = "there")
     Column(Modifier.fillMaxSize()) {
-        if (k == Category.Files && open && s.folder != Library.root.path) Row(
+        if (k == Category.Files && open && s.folder != Library.root.path && s.folder != FOUND) Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { onFolder(File(s.folder).parent ?: Library.root.path) }.heightIn(min = 44.dp).padding(horizontal = 16.dp),
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
         ) {
@@ -287,9 +321,9 @@ private fun Shelf(s: Spot, front: Boolean, open: Boolean, word: String, system: 
                     sheet == null -> {}
                     sheet.all.isEmpty() && k != Category.Apps -> Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Strong(if (word.isBlank()) "No ${k.many} here" else "Nothing called “$word”", size = 18.sp, align = TextAlign.Center)
-                        if (word.isNotBlank()) Say("Try a shorter word, or another category.", color = c.dim, align = TextAlign.Center)
+                        if (word.isNotBlank()) Say(if (s.folder == FOUND) "No file or folder on this phone has it in its name." else "Try a shorter word, or another category.", color = c.dim, align = TextAlign.Center)
                     }
-                    else -> Things(k, front, Model.views.getValue(k), sheet, system, onLook, onFolder)
+                    else -> Things(k, front, Model.views.getValue(k).let { if (s.folder == FOUND) it.copy(mode = Mode.List) else it }, sheet, system, onLook, onFolder, s.folder == FOUND)
                 }
             }
         }
@@ -301,6 +335,9 @@ private object Seen {
     val lists = mutableStateMapOf<String, List<Item>>()
     val sheets = mutableStateMapOf<String, Sheet>()
 }
+
+/** In the place of a folder: what a search among the files has found. No folder can be called like this. */
+private const val FOUND = "?"
 
 /** Where somebody is: a category, and among the files a folder. */
 private data class Spot(val category: Category, val folder: String) {
@@ -381,15 +418,15 @@ private fun Categories(at: Category, onPick: (Category) -> Unit) {
 @Composable
 fun Tools(
     one: String, many: String, timed: Boolean, sized: Boolean, plain: Boolean, view: ViewOptions, onView: (ViewOptions) -> Unit, count: Int,
-    searching: Boolean, word: String, onWord: (String) -> Unit, onSearch: (Boolean) -> Unit, end: @Composable () -> Unit = {},
+    searching: Boolean, word: String, onWord: (String) -> Unit, onSearch: (Boolean) -> Unit, hint: String = "Search $many", end: @Composable () -> Unit = {},
 ) = Column(Modifier.background(c.card)) {
     Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (searching) {
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus() }
             Box(Modifier.size(44.dp), Alignment.Center) { Sign(Icons.Search, 21.dp, c.dim) }
-            BasicTextField(word, onWord, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search $many" }, singleLine = true, textStyle = TextStyle(c.text, 16.sp), cursorBrush = SolidColor(c.green)) { inner ->
-                if (word.isEmpty()) Say("Search $many", size = 16.sp, color = c.dim)
+            BasicTextField(word, onWord, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = hint }, singleLine = true, textStyle = TextStyle(c.text, 16.sp), cursorBrush = SolidColor(c.green)) { inner ->
+                if (word.isEmpty()) Say(hint, size = 16.sp, color = c.dim)
                 inner()
             }
             RoundButton(Icons.Close, "Close search") { onSearch(false) }
@@ -516,7 +553,7 @@ private fun Permission(category: Category, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet: Sheet, system: SystemApps?, onLook: (Item) -> Unit, onFolder: (String) -> Unit) {
+private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet: Sheet, system: SystemApps?, onLook: (Item) -> Unit, onFolder: (String) -> Unit, found: Boolean = false) {
     val groups = sheet.groups
     val dated = groups.firstOrNull()?.first?.isNotEmpty() == true
     // Holding a finger on something starts choosing. Until nothing is chosen any more, a touch chooses; before, it shows.
@@ -535,8 +572,23 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
     val plain = view.by == SortBy.Default
     fun touch(i: Item) = if (i.folder) onFolder(i.path) else if (choosing) toggle(i) else onLook(i)
     val state = rememberSaveable(category, view.by, view.down, saver = LazyGridState.Saver) { LazyGridState() }
-    LazyVerticalGrid(
-        GridCells.Fixed(if (grid) view.columns else 1), Modifier.fillMaxSize().pulling(state, sheet.all, 14.dp, onLook), state,
+    if (found) {
+        // Another word brings another list, which begins at its top. Scrolling needs no keyboard.
+        val focus = LocalFocusManager.current
+        val seen = remember { arrayOf(sheet) }
+        LaunchedEffect(sheet) {
+            if (seen[0] !== sheet) state.scrollToItem(0)
+            seen[0] = sheet
+        }
+        LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { if (it) focus.clearFocus() } }
+    }
+    val columns = if (grid) view.columns else 1
+    val sizes = remember(sheet, system?.open, system == null) {
+        val theirs = if (system?.open == true) sheet.system.size else 0
+        groups.map { it.second.size }.let { all -> if (system == null) all else if (dated) all + theirs else listOf(all.sum() + 1 + theirs) }
+    }
+    Railed(rememberRail(state, sizes, dated, columns, 44.dp, gap, 20.dp), Modifier.fillMaxSize()) { LazyVerticalGrid(
+        GridCells.Fixed(columns), Modifier.fillMaxSize().pulling(state, sheet.all, 14.dp, onLook), state,
         PaddingValues(14.dp, if (dated) 0.dp else 14.dp, 14.dp, 20.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         fun rows(items: List<Item>) = items(items, { it.id }, contentType = { view.mode }) { i ->
@@ -551,7 +603,7 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
                     Thumbnail(i, Modifier.size(48.dp), if (i.category == Category.Contacts) 24.dp else 13.dp, 21)
                     Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
                         Strong(if (plain) brief(i.name) else i.name, lines = 1)
-                        Hint(if (plain) size(i.size) else listOfNotNull(clock(i.seconds).takeIf { i.seconds > 0 }, size(i.size).takeIf { i.size > 0 }, i.note.ifEmpty { null }, dayName(i.modified).takeIf { i.modified > 0 && i.category != Category.Contacts }).joinToString(" · "), lines = 1)
+                        Hint(if (plain) size(i.size) else listOfNotNull(i.place.ifEmpty { null }, clock(i.seconds).takeIf { i.seconds > 0 }, size(i.size).takeIf { i.size > 0 }, i.note.ifEmpty { null }, dayName(i.modified).takeIf { i.modified > 0 && i.category != Category.Contacts }).joinToString(" · "), lines = 1)
                     }
                     if (choosing) Mark(on, 24.dp, 12.dp) { toggle(i) }
                 }
@@ -587,7 +639,7 @@ private fun Things(category: Category, front: Boolean, view: ViewOptions, sheet:
             }
             if (system.open) rows(sheet.system)
         }
-    }
+    } }
 }
 
 /** At most 16 letters of a name. */
@@ -640,6 +692,8 @@ private fun Modifier.pulling(state: LazyGridState, all: List<Item>, side: Dp, on
         }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // The bar at the side has taken it.
+            if (down.isConsumed) return@awaitEachGesture
             val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
                     val e = awaitPointerEvent(PointerEventPass.Final)
@@ -746,7 +800,7 @@ fun Thumbnail(i: Item, modifier: Modifier, round: Dp, letter: Int) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(round)
     val pictured = i.category != Category.Files && i.category != Category.Contacts
-    val picture by produceState<Bitmap?>(if (pictured) Library.ready(i) else null, i.id) { if (value == null && pictured) value = withContext(limited) { Library.picture(context, i) } }
+    val picture by produceState<Bitmap?>(if (pictured) Library.ready(i) else null, i.id, Library.renewed[i.id]) { if (pictured) value = Library.ready(i) ?: withContext(limited) { Library.picture(context, i) } }
     val ink = inks[(i.name.hashCode() and 0xFFFF) % inks.size]
     Box(modifier.clip(shape).background(if (i.category == Category.Contacts || (i.category == Category.Music && picture == null)) ink else if (i.category == Category.Apps && picture != null) Color.Transparent else c.soft), Alignment.Center) {
         val p = picture

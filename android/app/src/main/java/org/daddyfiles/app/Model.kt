@@ -140,6 +140,8 @@ object Model {
             views[c] = kept("$c") ?: usual(c)
         }
         kept("Received")?.let { receivedView = it }
+        method = runCatching { Method.valueOf(prefs.getString("method", null)!!) }.getOrDefault(Method.Auto)
+        for (direct in listOf(true, false)) prefs.getLong("pace-$direct", 0).let { if (it > 0) paces[direct] = it }
         history = runCatching { JSONArray(historyFile.readText()).objects().map(Past::of) }.getOrDefault(emptyList())
         val given = prefs.getString("name", null) ?: Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         name = given
@@ -189,6 +191,7 @@ object Model {
         usbOn = s.usbOn
         cabled = s.cabled
         transfers = s.transfers
+        s.transfers.forEach(::measure)
         s.transfers.forEach { if (it.state == "done" && noted.add(it.key)) remember(it) }
         Reach.improve(app, s.transfers, s.offers)
         if (active.any { it.state != "asking" }) TransferService.start(app)
@@ -209,11 +212,51 @@ object Model {
     }
 
     /** First the way there, if there is none yet, then the files. */
-    fun send(to: List<Device>, then: () -> Unit) = Reach.send(app, to, chosen.values.sumOf { it.size }) { ready -> deliver(ready, then) }
+    fun send(to: List<Device>, then: () -> Unit) {
+        val how = method
+        Reach.send(app, to, chosen.values.sumOf { it.size }, how) { ready -> deliver(ready, then, stay = how == Method.Router) }
+    }
+
+    /** How the files go. Kept, and always written above the button for sending. */
+    var method by mutableStateOf(Method.Auto)
+        private set
+
+    fun choose(m: Method) {
+        method = m
+        prefs.edit().putString("method", m.name).apply()
+    }
+
+    /** Bytes a second, as measured the last time over the direct link or over the router; 0 when that has not been yet. */
+    fun pace(direct: Boolean): Long = paces[direct] ?: 0
+    private val paces = mutableStateMapOf<Boolean, Long>()
+
+    /** Which ways each transfer has taken. One that changed on the way says nothing about either. */
+    private val ways = HashMap<String, MutableSet<Boolean>>()
+
+    private fun measure(t: Transfer) {
+        if (t.cable || t.address == null) return
+        if (t.state == "moving" && t.speed > 0) ways.getOrPut(t.key) { HashSet() } += Reach.direct(t.address) || Direct.inHotspot(app, t.address)
+        if (t.state != "done" || t.total < 100_000_000 || t.average <= 0) return
+        val direct = ways.remove(t.key)?.singleOrNull() ?: return
+        // A single bad day does not count for everything.
+        val next = paces[direct]?.let { (it + t.average) / 2 } ?: t.average
+        paces[direct] = next
+        prefs.edit().putLong("pace-$direct", next).apply()
+    }
 
     fun sendByCable(to: Device, then: () -> Unit) = deliver(listOf(to), then, true)
 
-    private fun deliver(to: List<Device>, then: () -> Unit, cable: Boolean = false) {
+    /** To a phone whose code the camera has just read. It is certainly that one, so no numbers have to be compared. */
+    fun sendScanned(to: Invite, then: () -> Unit) {
+        val here = devices.firstOrNull { it.id == to.id && it.near }
+        val door = if (to.network.isEmpty()) null else Door(to.network, to.password, to.megahertz)
+        val device = Device(to.id, to.name, true, here?.address ?: to.address, here != null || door == null, peers.any { it.id == to.id }, Heard(to.id.take(Near.LETTERS), to.name, true, 0f, door))
+        // Whoever scans wants to be connected. The router only when both are in it already.
+        val how = if (method == Method.Router && here != null) Method.Router else Method.Auto
+        Reach.send(app, listOf(device), chosen.values.sumOf { it.size }, how) { ready -> deliver(ready, then, scanned = true, stay = how == Method.Router) }
+    }
+
+    private fun deliver(to: List<Device>, then: () -> Unit, cable: Boolean = false, scanned: Boolean = false, stay: Boolean = false) {
         val items = chosen.values.toList()
         run(then = {
             chosen.clear()
@@ -231,7 +274,7 @@ object Model {
             }
             items.filter { it.category == Category.Contacts }.takeIf { it.isNotEmpty() }?.let { add(Library.cards(app, it).path) }
             val targets = JSONArray()
-            to.forEach { targets.put(JSONObject().put("name", it.name).put("address", it.address).put("id", it.id ?: JSONObject.NULL).put("cable", cable)) }
+            to.forEach { targets.put(JSONObject().put("name", it.name).put("address", it.address).put("id", it.id ?: JSONObject.NULL).put("cable", cable).put("scanned", scanned).put("stay", stay)) }
             val answer = Core.ask("send", "picks" to picks, "targets" to targets)
             val left = answer.getJSONArray("left_out")
             if (left.length() > 0) scope.launch { note = "Left out: " + left.getString(0) + if (left.length() > 1) ", and ${left.length() - 1} more" else "" }

@@ -72,10 +72,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How far in a screen lies. Going in comes from the right and over the old one, going back uncovers what was below. */
-enum class Screen(val depth: Int) { Home(0), Received(0), History(0), Settings(0), SendTo(1), SendUsb(2), Transfers(3), Receive(1), ReceiveUsb(2), Setup(1);
+enum class Screen(val depth: Int) { Home(0), Received(0), History(0), Settings(0), SendTo(1), SendUsb(2), Transfers(3), Receive(1), ReceiveUsb(2), Setup(1), SendScan(2), ShowCode(2);
 
     /** Where the arrow at the top and the back button lead. */
-    val back get() = when (this) { SendUsb -> SendTo; ReceiveUsb -> Receive; else -> Home }
+    val back get() = when (this) { SendUsb, SendScan -> SendTo; ReceiveUsb, ShowCode -> Receive; else -> Home }
 }
 
 private val pages = Screen.entries.filter { it.depth == 0 }
@@ -187,11 +187,13 @@ private fun Root() {
                 }
                 keep.SaveableStateProvider(front.screen) {
                 when (front.screen) {
-                    Screen.SendTo -> SendTo({ screen = Screen.Home }, { screen = Screen.SendUsb }) { screen = Screen.Transfers }
+                    Screen.SendTo -> SendTo({ screen = Screen.Home }, { screen = Screen.SendScan }, { screen = Screen.SendUsb }) { screen = Screen.Transfers }
+                    Screen.SendScan -> Scan({ screen = Screen.SendTo }) { screen = Screen.Transfers }
+                    Screen.ShowCode -> ShowCode { screen = Screen.Receive }
                     Screen.SendUsb -> UsbPage(true, { screen = Screen.SendTo }) { screen = Screen.Transfers }
                     Screen.ReceiveUsb -> UsbPage(false, { screen = Screen.Receive })
                     Screen.Transfers -> Transfers({ screen = Screen.Home }) { screen = Screen.Home }
-                    Screen.Receive -> Receive({ screen = Screen.ReceiveUsb }) { screen = Screen.Home }
+                    Screen.Receive -> Receive({ screen = Screen.ShowCode }, { screen = Screen.ReceiveUsb }) { screen = Screen.Home }
                     Screen.Setup -> Setup {
                         Model.begin()
                         screen = Screen.Home

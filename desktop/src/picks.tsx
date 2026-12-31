@@ -1,9 +1,10 @@
 // What will be sent: a bar to search and arrange it, the files as pictures, and a closer look at each of them.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { cable, cancelStep, clearPicks, dropPick, openFile, type Pick, picks, picksView, send, setPicksView, showFile, step, type Sort, targets } from "./core";
+import { cable, cancelStep, clearPicks, dropPick, method, now, openFile, paces, type Pick, picks, picksView, send, setMethod, setPicksView, showFile, step, type Sort, targets } from "./core";
 import { Icon, type IconName, Round } from "./icons";
-import { plural, size } from "./words";
+import { ABOUT, internetOf, METHODS, obstacle, type Route, routeOf } from "./method";
+import { duration, plural, size } from "./words";
 
 // ---- Kinds of files ---------------------------------------------------------
 
@@ -41,7 +42,7 @@ const NOTES: Record<Sort, [string, string]> = { Added: ["First added first", "La
 const MODES: [typeof picksView extends () => infer V ? (V extends { mode: infer M } ? M : never) : never, IconName][] = [["Grid", "grid"], ["List", "list"], ["Compact", "compact"]];
 
 /** A button with a small sheet below it. */
-function Menu(p: { name: string; label: JSX.Element; children: (close: () => void) => JSX.Element }) {
+function Menu(p: { name: string; label: JSX.Element; up?: boolean; children: (close: () => void) => JSX.Element }) {
   const [open, setOpen] = createSignal(false);
   let box!: HTMLDivElement;
   const away = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.contains(e.target as Node)) setOpen(false); };
@@ -54,7 +55,7 @@ function Menu(p: { name: string; label: JSX.Element; children: (close: () => voi
   return (
     <div class="menu" ref={box}>
       <button class="tool" classList={{ lit: open() }} aria-label={p.name} title={p.name} aria-expanded={open()} onClick={() => setOpen(!open())}>{p.label}</button>
-      <Show when={open()}><div class="sheet">{p.children(() => setOpen(false))}</div></Show>
+      <Show when={open()}><div class="sheet" classList={{ up: p.up }}>{p.children(() => setOpen(false))}</div></Show>
     </div>
   );
 }
@@ -83,6 +84,33 @@ function Deck(p: { shown: number }) {
         </div>
       )}</Menu>
       <button class="tool" title="Take everything off the list. The files stay where they are." onClick={() => { clearPicks(); setWord(""); }}><Icon of="close" size={16} width={2.4} />Clear all</button>
+    </div>
+  );
+}
+
+/** Above the button for sending: how the files go, how long that takes, and whether this PC has internet meanwhile. */
+function How() {
+  const bytes = () => picks.reduce((n, f) => n + (f.size ?? 0), 0);
+  // From what was measured the last time that way. Without that nothing is promised.
+  const time = (r: Route | null) => { const pace = r === "Router" ? paces.router : paces.direct; return r && pace && bytes() > 5e6 ? `about ${duration(bytes() / pace)}` : ""; };
+  const route = () => routeOf(method(), targets(), bytes());
+  return (
+    <div class="how">
+      <Menu name="Method" up label={<>Method: <b>{method()}</b><Icon of="up" size={15} width={2.3} /></>}>{(close) => (
+        <div class="methods" role="radiogroup" aria-label="How should the files go?">
+          <For each={METHODS}>{(m) => {
+            const why = () => obstacle(m, targets()), way = () => routeOf(m, targets(), bytes());
+            return (
+              <button class="option" role="radio" aria-checked={method() === m} aria-pressed={method() === m} disabled={!!why()} onClick={() => { setMethod(m); close(); }}>
+                <span><b>{m}<em>{why() ? "" : time(way())}</em></b><small>{why() ?? ABOUT[m]}</small><Show when={!why() && way()}>{(r) => <small>{internetOf(r(), now.wired)}</small>}</Show></span>
+                <Show when={method() === m}><Icon of="check" size={18} width={3} /></Show>
+              </button>
+            );
+          }}</For>
+        </div>
+      )}</Menu>
+      <span class="grow" classList={{ mind: !!route() && route() !== "Router" && !now.wired }}>{obstacle(method(), targets()) ?? (route() ? internetOf(route()!, now.wired) : "")}</span>
+      <span class="figures">{obstacle(method(), targets()) ? "" : time(route())}</span>
     </div>
   );
 }
@@ -147,6 +175,7 @@ export function Choice(p: { small: boolean; over: boolean; onFiles: () => void; 
         <Show when={step()}>{(s) => (
           <div class="faster rise">{s().failed ? <span class="grow bad">{s().failed}</span> : <><i class="spin" /><span class="grow"><b>Connecting to {s().name}</b>{s().hint ? <> {s().hint}</> : ""}</span></>}<button class="soft" onClick={cancelStep}>{s().failed ? "OK" : "Cancel"}</button></div>
         )}</Show>
+        <Show when={!cable()}><How /></Show>
         <div class="row foot">
           <button class="soft" onClick={p.onFiles}>Add files</button><button class="soft" onClick={p.onFolders}>Add folders</button>
           <span class="grow" />

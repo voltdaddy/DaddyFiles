@@ -66,6 +66,21 @@ fun forceOf(state: String) = when (state) {
     else -> Force.Gather
 }
 
+/**
+ * After the yes here the other one may still be comparing the numbers. Nothing comes before that is done, so nothing is fired:
+ * it goes off with the first data.
+ */
+@Composable
+fun rememberForce(t: Transfer): Force {
+    val flowed = remember(t.key) { booleanArrayOf(false) }
+    when (t.state) {
+        "moving" -> if (t.speed > 0) flowed[0] = true
+        "paused", "done" -> {}
+        else -> flowed[0] = false
+    }
+    return if (t.state == "moving" && !flowed[0]) Force.Gather else forceOf(t.state)
+}
+
 /** The clockwork of the beam, without anything to draw with. The PC has the same (beam.tsx). All times in seconds. */
 class BeamClock {
     /** Strength gathered at the fingertips, up to 1. */
@@ -145,7 +160,7 @@ private const val MIDDLE = 108f
 @Composable
 fun Beam(t: Transfer) {
     val clock = remember(t.key) { BeamClock() }
-    val force = forceOf(t.state)
+    val force = rememberForce(t)
     val speed by rememberUpdatedState(t.speed)
     var frame by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
@@ -190,7 +205,7 @@ fun Beam(t: Transfer) {
 }
 
 @Composable
-private fun Someone(key: String, name: String, small: Boolean, modifier: Modifier) =
+fun Someone(key: String, name: String, small: Boolean, modifier: Modifier) =
     if (small) Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Animal(key, 38.dp)
         Say(name, size = 13.sp, weight = FontWeight.SemiBold, lines = 1)

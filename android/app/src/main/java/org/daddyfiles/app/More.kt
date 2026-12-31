@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +36,8 @@ fun History(onMenu: () -> Unit) = Column(Modifier.fillMaxSize().background(c.bod
         Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Say("What you send and receive is listed here.", color = c.dim, align = TextAlign.Center) }
         return@Column
     }
-    LazyColumn(Modifier.weight(1f).aboveButtons(), contentPadding = PaddingValues(14.dp, 14.dp, 14.dp, 14.dp + lineRoom()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val state = rememberLazyListState()
+    Railed(rememberRail(state, 8.dp), Modifier.weight(1f).aboveButtons(), lineRoom()) { LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(14.dp, 14.dp, 14.dp, 14.dp + lineRoom()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(Model.history) { h ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).heightIn(min = 72.dp).padding(16.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Disc(if (h.sending) Icons.Up else Icons.Down, 42.dp)
@@ -47,7 +49,7 @@ fun History(onMenu: () -> Unit) = Column(Modifier.fillMaxSize().background(c.bod
             }
         }
         item { Pill("Clear history", Modifier.fillMaxWidth().padding(top = 8.dp)) { Model.clearHistory() } }
-    }
+    } }
 }
 
 @Composable
