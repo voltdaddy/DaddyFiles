@@ -95,7 +95,7 @@ val rust = tasks.register<Exec>("rust") {
 if (findProperty("norust") == null) tasks.named("preBuild") { dependsOn(rust) }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
@@ -104,5 +104,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.2")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
 }
